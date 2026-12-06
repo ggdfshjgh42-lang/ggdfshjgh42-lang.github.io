@@ -7,6 +7,18 @@
   },
   "posts": [
     {
+      "id": 18,
+      "slug": "lanting-preface-20261206-1949",
+      "title": "俯仰之间",
+      "date": "2026-12-06",
+      "excerpt": "向之所欣，俯仰之间，已为陈迹，犹不能不以之兴怀。",
+      "tags": [
+        "名著摘录",
+        "王羲之"
+      ],
+      "body": "<blockquote><p>向之所欣，俯仰之间，已为陈迹，犹不能不以之兴怀。</p></blockquote>\n<p>——王羲之《兰亭集序》（<a href=\"https://upload.wikimedia.org/wikipedia/commons/6/69/NLC403-312001066695-18840_%E8%98%AD%E4%BA%AD%E5%BF%97_%E6%B0%91%E5%9C%8B25%E5%B9%B4%281936%29_%E5%8D%B7%E4%B8%80.pdf#page=10\" rel=\"noopener noreferrer\">《兰亭志》卷一原文影印</a>）</p>"
+    },
+    {
       "id": 17,
       "slug": "the-third-page-20261204-0439",
       "title": "相忘于江湖",
