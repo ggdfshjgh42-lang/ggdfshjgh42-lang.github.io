@@ -77,10 +77,37 @@
       };
       collect(root,0);
       const ys=new Map();
-      // Reserve enough vertical room for internal nodes too, even with multiline text.
-      const rowGap=Math.max(40,...Array.from(size.values(),s=>s.h+35));
-      const provisional=()=>{let i=0;function walk(n){const sub=kids.get(n.id)||[];const a=sub.map(walk);const y=a.length?(a[0]+a.at(-1))/2:i++*rowGap;ys.set(n.id,y);return y}return walk(root)};
-      const y0=provisional(), x0=root.freeX??root.x, anchorY=root.freeY??root.y;
+      if (ordered.some(n => n.picture)) {
+        // Only the branch with a picture needs extra height. Allocate its
+        // space bottom-up, then center each group of children on its parent.
+        const height = new Map(), childHeight = new Map(), gap = 35;
+        for (const node of [...ordered].reverse()) {
+          const group = kids.get(node.id);
+          const total = group.reduce((sum, n) => sum + height.get(n.id), 0) + Math.max(0, group.length - 1) * gap;
+          childHeight.set(node.id, total);
+          height.set(node.id, Math.max(total, size.get(node.id).h));
+        }
+        ys.set(root.id, 0);
+        for (const node of ordered) {
+          let top = ys.get(node.id) - childHeight.get(node.id) / 2;
+          for (const child of kids.get(node.id)) {
+            ys.set(child.id, top + height.get(child.id) / 2);
+            top += height.get(child.id) + gap;
+          }
+        }
+      } else {
+        // Keep the original, evenly spaced layout for text-only trees.
+        const rowGap = Math.max(40, ...Array.from(size.values(), s => s.h + 35));
+        let i = 0;
+        function walk(n) {
+          const rows = kids.get(n.id).map(walk);
+          const y = rows.length ? (rows[0] + rows.at(-1)) / 2 : i++ * rowGap;
+          ys.set(n.id, y);
+          return y;
+        }
+        walk(root);
+      }
+      const y0=ys.get(root.id), x0=root.freeX??root.x, anchorY=root.freeY??root.y;
       const xs=[x0];for(let i=1;i<cols.length;i++)xs[i]=xs[i-1]+direction*((cols[i-1]+cols[i])/2+92);
       for(const n of ordered){n.x=xs[depth.get(n.id)];n.y=anchorY+ys.get(n.id)-y0}
       }
@@ -174,6 +201,19 @@
   const pointer = e => ({ x: e.clientX, y: e.clientY });
   const point = p => p.x + ' ' + p.y;
   const snapshot = () => JSON.stringify(board.items);
+  const pictureIds = boards => new Set(boards.flatMap(b => b.items.filter(i => i.picture).map(i => i.picture.id)));
+  const storedPictures = pictureIds(state.boards);
+  function releasePictures() {
+    const used = pictureIds(state.boards), obsolete = [];
+    for (const id of used) storedPictures.add(id);
+    for (const id of storedPictures) {
+      // Redo, undo and duplicated elements can all point at the same blob.
+      if (used.has(id) || editing?.before.includes(id) || undoStack.some(s => s.includes(id)) || redoStack.some(s => s.includes(id))) continue;
+      storedPictures.delete(id);
+      obsolete.push(id);
+    }
+    if (obsolete.length) BoardPictures.discard(obsolete).catch(() => {});
+  }
   function hint(text, duration = 2200) {
     clearTimeout(hintTimer);
     $('hint').textContent = text;
@@ -190,7 +230,8 @@
     }
     $('saved').classList.toggle('error', failed);
     $('saved').querySelector('.icon').style.display = failed ? 'none' : '';
-    $('saved').querySelector('span').textContent = failed ? '未能保存，请导出图片' : '已保存到本机';
+    $('saved').querySelector('span').textContent = failed ? '未能保存，请导出备份' : '已保存到本机';
+    if (!failed && storedPictures.size) releasePictures();
   }
   function historyButtons() {
     $('undo').disabled = !undoStack.length && !editing;
@@ -233,6 +274,30 @@
     }
     return lines;
   }
+  // The picture and caption share a center. Inscribe their rectangular content
+  // inside curved/diamond shapes so that neither text nor image is cropped.
+  function pictureLayout(item, text) {
+    const pic = item.picture, type = item.shape || item.nodeShape;
+    const hasText = !!item.text || editing?.item === item;
+    const loose = pic.loose && !hasText;
+    const scale = type === 'diamond' ? 2 : ['ellipse', 'oval', 'pill'].includes(type) ? Math.SQRT2 : 1;
+    const pad = loose ? 0 : item.shape ? 7 : 12;
+    const gap = hasText ? 7 : 0;
+    const lines = hasText ? text.lines : [], caption = lines.length * text.lh;
+    const content = hasText ? text.content : 0;
+    let ratio = pic.size / Math.max(pic.w, pic.h);
+    if (item.shape) {
+      const maxW = Math.max(18, item.w / scale - 2 * pad);
+      const maxH = Math.max(18, item.h / scale - 2 * pad - caption - gap);
+      ratio = Math.min(maxW / pic.w, maxH / pic.h);
+    }
+    const iw = pic.w * ratio, ih = pic.h * ratio;
+    const w = Math.max(item.w || 0, (Math.max(iw, content) + 2 * pad) * scale);
+    const h = Math.max(item.h || 0, (ih + caption + gap + 2 * pad) * scale);
+    const radius = loose || item.paperShape ? 0 : type === 'rect' ? 1 : type === 'pill' ? h / 2 : text.radius;
+    return { ...text, lines, content, w, h, radius, picture: { w: iw, h: ih, gap, y: -(caption + gap) / 2 },
+      textY: (ih + gap) / 2 };
+  }
   function layout(item) {
     const [size, weight, padding, margin, radius] = item.shape ? [17, 500, 12, 9, 5] : item.tone === 'blue' ?
       [23, 600, 29, 17, 18] : item.tone === 'paper' ? [17, 500, 21, 11, 12] : [19, 600, 25, 14, 15];
@@ -244,6 +309,7 @@
     let max = 0;
     for (const line of lines) max = Math.max(max, measure.measureText(line).width);
     const lh = Math.round(size * 1.45), content = Math.max(Math.ceil(max) + 5, size * 3.5);
+    if (item.picture) return pictureLayout(item, { lines, content, font, lh, radius });
     if (item.shape) {
       const hasText = item.text || editing?.item === item;
       const w = hasText ? Math.max(item.w, (content + 2 * padding) * (ellipse ? 1.25 : 1)) : item.w;
@@ -257,6 +323,9 @@
   }
   function boxStyle(item) {
     const color = colors[item.tone];
+    if (item.picture?.loose && !item.text && editing?.item !== item) {
+      return { ...color, fill: 'transparent', border: 'transparent', thickness: 0 };
+    }
     const skin=skinOf(item);
     if(skin){
       const level=Math.min(2,item.mindDepth||0);
@@ -268,6 +337,22 @@
     return { fill: item.clearFill ? 'transparent' : color.fill,
       text: item.clearFill ? colors.paper.text : color.text,
       border: colors[item.outline].line, thickness: item.noBorder ? 0 : item.thickness };
+  }
+  function updatePicture(item, el, layout) {
+    const { id } = item.picture;
+    let img = el.querySelector('img');
+    if (!img || img.dataset.picture !== id) {
+      img?.remove();
+      img = new Image();
+      img.draggable = false;
+      img.alt = item.text ? item.text + '的配图' : '画布图片';
+      img.dataset.picture = id;
+      el.append(img);
+      BoardPictures.source(id).then(url => { img.src = url; }).catch(() => {
+        img.alt = '图片丢失，请从备份恢复';
+      });
+    }
+    Object.assign(img.style, { width: layout.w + 'px', height: layout.h + 'px', marginBottom: layout.gap + 'px' });
   }
   function updateBox(item, el) {
     const sz = layout(item), color = boxStyle(item);
@@ -286,7 +371,10 @@
     el.classList.toggle('solid', item.tone === 'blue' && !item.shape && !skinOf(item));
     el.classList.toggle('paper-finish',!!skinOf(item)||!!item.paperShape&&!item.clearFill);
     if (item.shape) { el.classList.add('shape'); el.dataset.shape = item.shape; }
-    if(item.legacyNote)el.title='旧版备注：'+item.legacyNote;
+    if (item.legacyNote) el.title = '备注：' + item.legacyNote;
+    el.classList.toggle('with-picture', !!item.picture);
+    el.classList.toggle('loose-picture', !!item.picture?.loose && !item.text);
+    if (item.picture) updatePicture(item, el, sz.picture);
     const child = el.firstElementChild;
     if (child.tagName !== 'TEXTAREA') {
       child.textContent = sz.lines.join('\n');
@@ -594,6 +682,9 @@
     }
   }
   function updateOptions(item) {
+    $('picture-options').hidden = !item.picture;
+    $('clear-picture').hidden = !!item.picture?.loose && !item.text;
+    $('palette').hidden = !!item.picture?.loose && !item.text;
     $('shape-options').hidden = !item.shape;
     $('link-options').hidden = item.type !== 'arrow';
     $('mind-options').hidden = !isNode(item);
@@ -651,7 +742,7 @@
       make('rect', { x: b.x - gap, y: b.y - gap, width: b.w + 2 * gap, height: b.h + 2 * gap,
         stroke: '#1379f6', 'stroke-width': 1.5 / view.s, rx: gap, 'stroke-dasharray': 5 / view.s + ' ' + 3 / view.s }, $('preview'));
     }
-    if (item.shape) resizeHandles(item);
+    if (item.shape || item.picture) resizeHandles(item);
     $('edit').hidden = !isBlock(item);
     $('duplicate').hidden = item.type === 'arrow';
     updateOptions(item);
@@ -781,6 +872,7 @@
     setTool('select', false);
     if (isNode(target)) return addTopic(target);
     if (target?.type === 'box' && !target.shape) {
+      if (target.picture) target.picture.loose = false;
       target.parentId = null;
       selected = target.id;
       commit(before);
@@ -931,13 +1023,152 @@
     commit(before);
     focusBoard();
   }
-  document.addEventListener('paste', e => {
+  function pictureTarget() {
     const item = obj.get(selected);
-    if (item?.type !== 'table' || $('dialog').open) return;
-    const text = e.clipboardData?.getData('text/plain');
-    if (!text || (editing && !text.includes('\t'))) return;
+    if (item?.type !== 'box') return null;
+    // Repeated pastes onto empty canvas should leave earlier loose images intact.
+    return item.picture?.loose && !item.text && !editing ? null : item;
+  }
+  function picturePosition() {
+    const pos = lastTap && !lastTap.id ? lastTap.at :
+      { x: canvas.clientWidth / 2, y: (canvas.clientHeight - (mobile() ? 70 : 0)) / 2 };
+    const p = world(pos);
+    for (let i = 0; i < 12 && visibleItems.some(item => isBlock(item) && distance(item, p) * view.s < 15); ++i) {
+      p.x += 28 / view.s;
+      p.y += 28 / view.s;
+    }
+    return p;
+  }
+  async function insertPicture(source, target = pictureTarget(), position = picturePosition()) {
+    const owner = board, id = uid();
+    hideMenus();
+    let prepared;
+    try {
+      prepared = await BoardPictures.prepare(await source);
+    } catch (error) {
+      hint(error.message || '未能读取图片，请重试', 3600);
+      return;
+    }
+    const { blob, w, h } = prepared;
+    try {
+      await BoardPictures.write(new Map([[id, blob]]));
+    } catch {
+      hint('图片存储空间不足或不可用，未插入图片', 3800);
+      return;
+    }
+    if (owner !== board || gesture || $('dialog').open || $('picture-viewer').open ||
+        (target && (obj.get(target.id) !== target || !elements.has(target.id)))) {
+      BoardPictures.discard([id]).catch(() => {});
+      return hint('画布或选中内容已变化，请重新插入');
+    }
+    const replacement = !!target?.picture;
+    const longest = Math.max(w, h);
+    const size = target?.picture?.size || (target ? 180 :
+      Math.min(380, canvas.clientWidth * .72 / view.s, canvas.clientHeight * .48 / view.s));
+    const picture = { id, w, h, size: clamp(Math.min(size, Math.max(80, longest)), 32, 8192),
+      loose: !target || !!target.picture?.loose };
+    if (editing && editing.item === target) {
+      // Keep the textarea, selection and IME in place. Finish/escape will
+      // commit/cancel the image together with this edit.
+      storedPictures.add(id);
+      target.picture = picture;
+      updateBox(target, editing.el);
+      linked(target.id);
+      ensureVisible();
+      save();
+    } else {
+      setTool('select', false);
+      const before = snapshot();
+      storedPictures.add(id);
+      if (!target) {
+        target = box(position.x, position.y, '');
+        board.items.push(target);
+      }
+      target.picture = picture;
+      selected = target.id;
+      commit(before);
+      const at = screen(target), sz = sizes.get(target.id);
+      const px = Math.min(innerWidth / 2, sz.w * view.s / 2 + 16);
+      const py = Math.min(innerHeight / 2, sz.h * view.s / 2 + 90);
+      view.x += clamp(at.x, px, innerWidth - px) - at.x;
+      view.y += clamp(at.y, py, innerHeight - py) - at.y;
+      transform();
+    }
+    if (!$('saved').classList.contains('error')) {
+      hint(replacement ? '已替换图片，可撤销' : '已插入图片，拖动四角可调整大小');
+    } else hint('尚未保存，请导出可编辑备份', 4000);
+  }
+  $('pictures').onclick = () => {
+    const open = $('picture-menu').hidden;
+    hideMenus();
+    if (!open) return;
+    const target = pictureTarget();
+    $('picture-target').textContent = target
+      ? (target.picture ? '替换框内图片，保留文字' : '插入选中的框内，保留文字')
+      : '作为独立图片插入画布';
+    $('picture-menu').hidden = false;
+    $('pictures').setAttribute('aria-expanded', 'true');
+  };
+  function choosePicture(target) {
+    const input = $('picture-file');
+    hideMenus();
+    input.value = '';
+    input.onchange = () => {
+      if (input.files[0]) insertPicture(input.files[0], target);
+      input.value = '';
+    };
+    input.click();
+  }
+  $('choose-picture').onclick = () => choosePicture(pictureTarget());
+  $('paste-picture').onclick = () => insertPicture(BoardPictures.clipboard());
+  $('replace-picture').onclick = () => choosePicture(obj.get(selected));
+  $('clear-picture').onclick = () => changeSelected(item => { delete item.picture; });
+  const viewer = $('picture-viewer');
+  $('view-picture').onclick = async () => {
+    const item = obj.get(selected);
+    if (!item?.picture) return;
+    try {
+      const url = await BoardPictures.source(item.picture.id);
+      if (item !== obj.get(selected)) return;
+      viewer.querySelector('img').src = url;
+      viewer.showModal();
+    } catch { hint('图片无法打开，请从备份恢复'); }
+  };
+  viewer.onclick = e => { if (e.target.tagName !== 'IMG') viewer.close(); };
+  viewer.onclose = () => { viewer.querySelector('img').removeAttribute('src'); focusBoard(); };
+
+  const dropBox = e => {
+    const item = obj.get(e.target.closest('[data-id]')?.dataset.id);
+    return item?.type === 'box' ? item : null;
+  };
+  canvas.addEventListener('dragover', e => {
+    if (!e.dataTransfer?.types.includes('Files')) return;
     e.preventDefault();
-    pasteGrid(item, text);
+    e.dataTransfer.dropEffect = 'copy';
+    highlight(dropBox(e));
+  });
+  canvas.addEventListener('dragleave', e => { if (!canvas.contains(e.relatedTarget)) highlight(); });
+  canvas.addEventListener('drop', e => {
+    if (!e.dataTransfer?.types.includes('Files')) return;
+    e.preventDefault();
+    highlight();
+    const file = BoardPictures.fromTransfer(e.dataTransfer);
+    if (file) insertPicture(file, dropBox(e), world(pointer(e)));
+    else hint('请拖入 PNG、JPG 等常用图片');
+  });
+  document.addEventListener('paste', e => {
+    if (e.defaultPrevented || $('dialog').open || viewer.open || gesture) return;
+    const item = obj.get(selected);
+    const text = e.clipboardData?.getData('text/plain');
+    // Spreadsheet applications may send both a grid and its screenshot.
+    if (item?.type === 'table' && text && (!editing || text.includes('\t'))) {
+      e.preventDefault();
+      return pasteGrid(item, text);
+    }
+    const file = BoardPictures.fromTransfer(e.clipboardData);
+    if (!file) return;
+    e.preventDefault();
+    insertPicture(file);
   });
   function editCell(item, firstChar) {
     if (editing || item?.type !== 'table') return;
@@ -1063,8 +1294,8 @@
       return;
     }
     if (item.type === 'table') return commit(before);
-    item.text = (input.value.trim() || item.shape) ? input.value : original;
-    if (!item.text && !item.shape) {
+    item.text = (input.value.trim() || item.shape || item.picture) ? input.value : original;
+    if (!item.text && !item.shape && !item.picture && !isNode(item)) {
       board.items = board.items.filter(i => i !== item);
       selected = null;
     }
@@ -1131,10 +1362,16 @@
   }
   function resizeShape(g, p, shift) {
     const dx = p.x - g.p.x, dy = p.y - g.p.y;
-    let w = Math.max(22, g.rect.w + dx * g.sx), h = Math.max(22, g.rect.h + dy * g.sy);
-    if (shift) w = h = Math.max(w, h);
     const item = g.item;
-    item.w = w; item.h = h;
+    if (item.shape) {
+      let w = Math.max(22, g.rect.w + dx * g.sx), h = Math.max(22, g.rect.h + dy * g.sy);
+      if (shift) w = h = Math.max(w, h);
+      item.w = w; item.h = h;
+    } else {
+      const pic = g.origin.picture;
+      const delta = (dx * g.sx * pic.w + dy * g.sy * pic.h) * Math.max(pic.w, pic.h) / (pic.w ** 2 + pic.h ** 2);
+      item.picture = { ...pic, size: clamp(pic.size + delta, 32, 8192) };
+    }
     const sz = layout(item);
     item.x = g.origin.x + (sz.w - g.rect.w) * g.sx / 2;
     item.y = g.origin.y + (sz.h - g.rect.h) * g.sy / 2;
@@ -1449,7 +1686,19 @@
     ctx.stroke();
     ctx.restore();
   }
-  function exportImage() {
+  async function exportImage() {
+    const items = visibleItems, images = new Map();
+    try {
+      for (const item of items) {
+        const id = item.picture?.id;
+        if (!id || images.has(id)) continue;
+        const image = new Image();
+        image.src = await BoardPictures.source(id);
+        await image.decode();
+        images.set(id, image);
+      }
+    } catch { return hint('有图片无法读取，未导出。请检查或从备份恢复', 4000); }
+    if (items !== visibleItems || gesture || editing) return hint('画布已变化，请重新导出');
     const area = extent();
     if (!area) return hint('画布还是空的');
     const pic = document.createElement('canvas');
@@ -1489,11 +1738,15 @@
       ctx.fill();
       ctx.restore();
       if (style.thickness) ctx.stroke();
+      if (sz.picture) {
+        const p = sz.picture;
+        ctx.drawImage(images.get(item.picture.id), item.x - p.w / 2, item.y + p.y - p.h / 2, p.w, p.h);
+      }
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = style.text;
       ctx.font = sz.font;
-      sz.lines.forEach((line, i) => ctx.fillText(line, item.x, item.y + (i - (sz.lines.length - 1) / 2) * sz.lh));
+      sz.lines.forEach((line, i) => ctx.fillText(line, item.x, item.y + (sz.textY || 0) + (i - (sz.lines.length - 1) / 2) * sz.lh));
       if (item.collapsed && children.has(item.id)) {
         ctx.font = '600 13px ' + family;
         ctx.fillStyle = '#126ad4';
@@ -1524,6 +1777,8 @@
   }
 
   function hideMenus() {
+    $('picture-menu').hidden = true;
+    $('pictures').setAttribute('aria-expanded', 'false');
     $('boards').hidden = $('shortcuts').hidden = $('shape-menu').hidden = $('mind-menu').hidden = true;
     $('mind-menu-button').setAttribute('aria-expanded','false');
     $('shapes').setAttribute('aria-expanded', 'false');
@@ -1607,52 +1862,16 @@
   $('delete-board').onclick = () => showDialog(true);
   $('export').onclick = () => { hideMenus(); exportImage(); };
 
-  function convertMindspace(workspace, validateMap, existing) {
-    if(!Array.isArray(workspace?.maps)||workspace.maps.length>200)throw Error('Invalid legacy workspace');
-    const copied = new Set(existing.map(b=>b.legacyMapId).filter(Boolean));
-    const names = new Set(existing.map(b=>b.name));
-    const triples = {sage:'mint',blue:'sky',peach:'orange',lavender:'purple'};
-    const boards=[];
-    let active=null, invalid=0, skipped=0;
-    for(const raw of workspace.maps){
-      if(!raw||typeof raw.id!=='string'||!raw.id){invalid++;continue}
-      if(copied.has(raw.id)){skipped++;continue}
-      let map;try{map=validateMap(raw)}catch{invalid++;continue}
-      const idMap=new Map(map.nodes.map(n=>[n.id,uid()]));
-      const items=map.nodes.map(n=>({type:'box',id:idMap.get(n.id),parentId:n.parentId===null?null:idMap.get(n.parentId),
-        text:n.text,x:n.x,y:n.y,tone:Object.hasOwn(triples,n.color)?triples[n.color]:'paper',collapsed:n.collapsed,legacyNote:n.note||''}));
-      for(const l of map.links)items.push({type:'arrow',id:uid(),from:{id:idMap.get(l.from)},to:{id:idMap.get(l.to)},tone:'paper',head:false,route:'curve'});
-      const base=map.title.slice(0,155), label=base+'（旧版）';
-      let name=label, i=1;while(names.has(name))name=base+'（旧版 '+(++i)+'）';
-      names.add(name);copied.add(raw.id);
-      const b={id:uid(),name,items,legacyMapId:raw.id};
-      boards.push(b);if(raw.id===workspace.activeId)active=b;
+  $('backup-json').onclick = async () => {
+    hideMenus();
+    const boards = JSON.parse(JSON.stringify(state.boards)), ids = pictureIds(boards);
+    const backup = { format: 'qingtu-backup-v1', boards };
+    if (ids.size) {
+      backup.format = 'qingtu-backup-v2';
+      try { backup.images = await BoardPictures.pack(ids); }
+      catch { return hint('有图片无法读取，未生成备份。请检查画布中的图片', 4000); }
     }
-    return {boards,active,invalid,skipped};
-  }
-  $('copy-mindspace').onclick=async()=>{
-    hideMenus();
-    const button=$('copy-mindspace');
-    button.disabled=true;
-    try{
-      const raw=localStorage.getItem('mindspace.workspace.v1');
-      if(!raw){hint('这个浏览器里没有可复制的旧版导图');return}
-      const {validateMap}=await import('./graph.js?v=20261116');
-      const result=convertMindspace(JSON.parse(raw),validateMap,state.boards);
-      if(!result.boards.length){
-        hint(result.invalid?'部分旧图无法复制，请打开旧版查看':'旧版导图已复制过，无需重复添加',3600);return;
-      }
-      state.boards.push(...result.boards);
-      openBoard(result.active||result.boards[0]);
-      if($('saved').classList.contains('error'))hint('新副本未能保存，请导出新版 JSON 备份；旧版仍保留',4800);
-      else hint('已复制 '+result.boards.length+' 张导图'+(result.invalid?'；有 '+result.invalid+' 张未能复制':'')+'，原图未改',4000);
-    }catch{hint('未能复制旧版导图。可从画布菜单打开旧版',3800)}
-    finally{button.disabled=false}
-  };
-
-  $('backup-json').onclick = () => {
-    hideMenus();
-    const data=JSON.stringify({format:'qingtu-backup-v1',boards:state.boards},null,2);
+    const data = JSON.stringify(backup, null, 2);
     const url=URL.createObjectURL(new Blob([data],{type:'application/json'}));
     const a=document.createElement('a');a.href=url;a.download='轻图-可编辑备份.json';a.click();
     setTimeout(()=>URL.revokeObjectURL(url),30000);
@@ -1664,7 +1883,7 @@
     const str=(x,max)=>typeof x==='string'&&x.length<=max;
     const tone=x=>str(x,30)&&Object.hasOwn(colors,x);
     const xy=x=>x&&num(x.x)&&num(x.y);
-    if(data?.format!=='qingtu-backup-v1'||!Array.isArray(data.boards)||!data.boards.length||data.boards.length>150)fail();
+    if(!['qingtu-backup-v1','qingtu-backup-v2'].includes(data?.format)||!Array.isArray(data.boards)||!data.boards.length||data.boards.length>150)fail();
     return data.boards.map(b=>{
       if(!b||!str(b.name,200)||!Array.isArray(b.items)||b.items.length>7000)fail();
       const by=new Map();
@@ -1685,6 +1904,11 @@
               if(i.mindCustom)o.mindCustom=true;}
             if(i.treeAuto&&!i.parentId)o.treeAuto=true;
             if(num(i.freeX)&&num(i.freeY)){o.freeX=i.freeX;o.freeY=i.freeY}}
+          if (i.picture) {
+            const p = i.picture;
+            if (data.format !== 'qingtu-backup-v2' || !str(p.id, 120) || !p.id || !num(p.size, 8192) || p.size < 32) fail();
+            o.picture = { id: p.id, size: p.size, loose: !!p.loose && !o.shape && !isNode(o) };
+          }
         }else if(i.type==='table'){
           if(!num(i.width,5000)||i.width<1||!Array.isArray(i.cells)||!i.cells.length||i.cells.length>150||!Array.isArray(i.cells[0])||!i.cells[0].length||i.cells[0].length>150||!i.cells.every(row=>Array.isArray(row)&&row.length===i.cells[0].length&&row.every(c=>str(c,30000))))fail();
           Object.assign(o,{width:i.width,cells:i.cells});
@@ -1709,12 +1933,18 @@
   $('backup-file').onchange=async e=>{
     const f=e.target.files[0];e.target.value='';if(!f)return;
     try{
-      if(f.size>10000000)throw Error('large');
-      const added=validateBackup(JSON.parse(await f.text()));
+      if (f.size > 128 * 1024 * 1024) return hint('备份超过 128 MB，无法导入', 4000);
+      const data = JSON.parse(await f.text());
+      const added = validateBackup(data);
+      await BoardPictures.restore(added, data.images, uid);
+      for (const id of pictureIds(added)) storedPictures.add(id);
       const names=new Set(state.boards.map(b=>b.name));
       for(const b of added){const base=b.name||'导入画布';let i=1;while(names.has(b.name)||!b.name)b.name=base+'（导入 '+i+++'）';names.add(b.name)}
-      state.boards.push(...added);openBoard(added[0]);hint('已导入 '+added.length+' 张画布，原画布未覆盖');
-    }catch{hint('无法导入：请选择轻图导出的有效 JSON 备份',4000)}
+      state.boards.push(...added);openBoard(added[0]);
+      hint($('saved').classList.contains('error') ? '已导入但未能保存，请导出备份' : '已导入 '+added.length+' 张画布，原画布未覆盖');
+    } catch (error) {
+      hint(error.name === 'QuotaExceededError' ? '存储空间不足，未导入备份' : '请选择轻图导出的有效 JSON 备份', 4000);
+    }
   };
   $('new').onclick = createBoard;
   $('undo').onclick = () => step(undoStack, redoStack);
@@ -1797,15 +2027,18 @@
       e.preventDefault();e.stopPropagation();finishEdit();addTopic(obj.get(id));return;
     }
     if (editing && e.target !== editing.input) finishEdit();
-    if (!e.target.closest('.popover,#board-menu,#help,#shapes,#mind-menu-button')) hideMenus();
+    if (!e.target.closest('.popover,#board-menu,#help,#shapes,#mind-menu-button,#pictures')) hideMenus();
     if (!e.target.closest('#canvas')) lastTap = null;
   }, true);
 
   document.addEventListener('keydown', e => {
-    if (e.isComposing || e.keyCode === 229 || editing || $('dialog').open) return;
+    if (e.isComposing || e.keyCode === 229 || editing || $('dialog').open || viewer.open) return;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
     if (key === 'escape') {
+      if (!$('picture-menu').hidden) {
+        e.preventDefault(); hideMenus(); focusBoard(); return;
+      }
       if(!$('mind-menu').hidden){
         e.preventDefault(); hideMenus();$('mind-menu-button').focus({preventScroll:true});return;
       }
@@ -1813,7 +2046,7 @@
       setTool('select', false);
       return;
     }
-    if (!$('boards').hidden || !$('shortcuts').hidden || !$('mind-menu').hidden || gesture) return;
+    if (!$('boards').hidden || !$('shortcuts').hidden || !$('mind-menu').hidden || !$('picture-menu').hidden || gesture) return;
     if (mod && (key === 'z' || key === 'y')) {
       e.preventDefault();
       if (key === 'y' || e.shiftKey) step(redoStack, undoStack);

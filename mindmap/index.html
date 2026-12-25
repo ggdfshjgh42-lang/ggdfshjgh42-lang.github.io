@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#fcfdff">
   <title>轻图 · 自由画布</title>
   <link rel="icon" href="./mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./board.css?v=20261216-styles">
+  <link rel="stylesheet" href="./board.css?v=20261226-pictures">
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -27,6 +27,7 @@
       <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3.5 6h17M9 6V3h6v3m-9.5.5.9 13a1.5 1.5 0 0 0 1.5 1.4h8.2a1.5 1.5 0 0 0 1.5-1.4l.9-13M10 10v7m4-7v7"/></symbol>
       <symbol id="i-duplicate" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V5a2 2 0 0 1 2-2h9a1 1 0 0 1 1 1v1"/></symbol>
       <symbol id="i-picture" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9" r="1.6"/><path d="m20.5 15-4.8-4.4L6 20"/></symbol>
+      <symbol id="i-paste" viewBox="0 0 24 24"><rect x="8" y="2.5" width="8" height="4" rx="1.5"/><path d="M8 4.5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-13a2 2 0 0 0-2-2h-2M8.5 12h7m-7 4h4"/></symbol>
       <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
       <symbol id="i-board" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 4v16"/></symbol>
       <symbol id="i-shapes" viewBox="0 0 24 24"><rect x="3" y="3" width="13" height="13" rx="3"/><circle cx="15" cy="15" r="6.3" fill="var(--face, white)"/></symbol>
@@ -58,6 +59,7 @@
       <button data-tool="select" data-tip="选择   V" aria-label="选择" aria-pressed="true"><svg class="icon"><use href="#i-pointer"/></svg></button>
       <span class="divider"></span>
       <button data-tool="text" data-tip="文本框   T" aria-label="文本框" aria-pressed="false"><svg class="icon"><use href="#i-text"/></svg></button>
+      <button id="pictures" aria-controls="picture-menu" aria-expanded="false" aria-label="插入图片" data-tip="插入图片"><svg class="icon"><use href="#i-picture"/></svg></button>
       <button id="shapes" aria-controls="shape-menu" aria-expanded="false" aria-label="形状与连接线" data-tip="形状与连接线"><svg class="icon"><use href="#i-shapes"/></svg></button>
       <button data-tool="arrow" data-tip="箭头   A" aria-label="箭头" aria-pressed="false"><svg class="icon"><use href="#i-arrow"/></svg></button>
       <button data-tool="pen" data-tip="画笔 · 停笔修形   P" aria-label="画笔" aria-pressed="false"><svg class="icon"><use href="#i-pencil"/></svg></button>
@@ -73,6 +75,12 @@
       <button id="new" aria-label="新建空白画布"><svg class="icon"><use href="#i-plus"/></svg><span>新建</span></button>
     </div>
   </header>
+  <section id="picture-menu" class="popover" aria-label="插入图片" hidden>
+    <button id="choose-picture"><svg class="icon"><use href="#i-picture"/></svg>选择图片</button>
+    <button id="paste-picture"><svg class="icon"><use href="#i-paste"/></svg>粘贴图片<kbd>Ctrl / ⌘ V</kbd></button>
+    <p id="picture-target"></p>
+    <input id="picture-file" type="file" accept="image/*" hidden>
+  </section>
   <section id="shape-menu" class="popover" aria-label="选择形状或连接线" hidden>
     <button data-tool="rect"><svg class="icon"><use href="#i-rect"/></svg>矩形<kbd>R</kbd></button>
     <button data-tool="ellipse"><svg class="icon"><use href="#i-ellipse"/></svg>圆形<kbd>O</kbd></button>
@@ -109,6 +117,11 @@
       <button id="duplicate" data-tip="创建副本" aria-label="创建副本"><svg class="icon"><use href="#i-duplicate"/></svg></button>
       <button id="remove" class="danger" data-tip="删除" aria-label="删除"><svg class="icon"><use href="#i-trash"/></svg></button>
     </div>
+    <div id="picture-options" class="options" hidden>
+      <button id="view-picture">查看大图</button>
+      <button id="replace-picture">替换图片</button>
+      <button id="clear-picture" class="danger">移除图片</button>
+    </div>
     <div id="shape-options" class="options" hidden>
       <button id="fill-mode" aria-pressed="true">填色</button>
       <button id="border-mode" aria-pressed="false">边框</button>
@@ -144,11 +157,9 @@
     <button id="rename"><svg class="icon"><use href="#i-pencil"/></svg>重命名</button>
     <button id="export"><svg class="icon"><use href="#i-picture"/></svg>保存为图片</button>
     <button id="backup-json">导出可编辑备份</button>
-    <button id="copy-mindspace">复制旧版导图</button>
-    <a class="site-board-link" href="./legacy.html">打开旧版（含原备注）</a>
-    <a class="site-board-link" href="../">返回 Fantastic Matrix</a>
     <button id="import-json">导入备份（保留原画布）</button>
     <input id="backup-file" type="file" accept="application/json,.json" hidden>
+    <a class="site-board-link" href="../">返回 Fantastic Matrix</a>
     <hr>
     <h2>我的画布</h2>
     <div id="board-list"></div>
@@ -160,6 +171,7 @@
     <dl>
       <div><dt>添加文本框</dt><dd>双击空白处</dd></div>
       <div><dt>修改文字</dt><dd>双击文本框</dd></div>
+      <div><dt>粘贴图片</dt><dd><kbd>Ctrl</kbd> 或 <kbd>⌘</kbd> + <kbd>V</kbd></dd></div>
       <div><dt>文字换行</dt><dd><kbd>Shift</kbd> + <kbd>Enter</kbd></dd></div>
       <div><dt>移动画布</dt><dd>拖动空白处</dd></div>
       <div><dt>缩放画布</dt><dd>滚轮或双指捏合</dd></div>
@@ -170,12 +182,17 @@
       <div><dt>删除所选内容</dt><dd><kbd>Delete</kbd></dd></div>
       <div><dt>退出当前工具</dt><dd><kbd>Esc</kbd></dd></div>
     </dl>
+    <p>选中图形、文本框或主题后粘贴图片，文字会保留在图下。再次粘贴可替换图片。也可以拖入图片或点工具栏的图片按钮。点空白处再粘贴，可放置独立图片。</p>
     <p>拖动绘制形状，按住 Shift 画正方形或正圆。画笔画完后按住半秒，可修整直线、矩形和圆形。</p>
     <p>连接线和箭头可吸附到文本框、图形或表格，拖动端点即可改接。</p>
     <p>在思维导图菜单中选空白导图或已有模板。按 M 可直接进入空白导图工具。选中主题可添加和折叠分支，拖动时子主题一起移动。</p>
     <p>双击单元格编辑，Tab 向右，回车向下。选中单元格后可增删行列。</p>
     <p>画布仅存在当前浏览器中，清除浏览器数据可能会丢失画布。</p>
   </section>
+  <dialog id="picture-viewer" aria-label="查看大图">
+    <img alt="画布图片">
+    <button aria-label="关闭大图"><svg class="icon"><use href="#i-close"/></svg></button>
+  </dialog>
   <dialog id="dialog">
     <form id="dialog-form">
       <h2 id="dialog-title"></h2>
@@ -188,6 +205,7 @@
     </form>
   </dialog>
   <script src="./geometry.js?v=20261216-styles"></script>
-  <script src="./board.js?v=20261216-styles"></script>
+  <script src="./pictures.js?v=20261226-pictures"></script>
+  <script src="./board.js?v=20261226-pictures"></script>
 </body>
 </html>

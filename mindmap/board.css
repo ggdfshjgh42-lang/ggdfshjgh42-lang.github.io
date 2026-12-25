@@ -80,6 +80,18 @@ button:not(:disabled):active { background: #e6ebf4; }
 }
 .box.shape { box-shadow: none; }
 .box.shape.selected { outline: none; }
+.box.with-picture { justify-items: center; }
+.box.with-picture > :is(span, textarea) { grid-row: 2; }
+.box.with-picture > img {
+  grid-row: 1; display: block; pointer-events: none; object-fit: contain;
+  font: 13px/1.5 system-ui; color: #657770;
+}
+.box.with-picture.selected { outline: none; }
+.box.loose-picture { box-shadow: none; }
+#picture-viewer { width: fit-content; max-width: 96vw; max-height: 94dvh; padding: 0; border: 0; border-radius: 12px; }
+#picture-viewer::backdrop { background: #121c20b8; }
+#picture-viewer img { display: block; max-width: 96vw; max-height: 94dvh; object-fit: contain; }
+#picture-viewer button { position: absolute; top: 10px; right: 10px; width: 38px; height: 38px; border-radius: 50%; background: #1a282ec9; color: white; }
 .resize-point { fill: white; stroke: var(--blue); pointer-events: all; }
 .resize-point[data-corner="nw"], .resize-point[data-corner="se"] { cursor: nwse-resize; }
 .resize-point[data-corner="ne"], .resize-point[data-corner="sw"] { cursor: nesw-resize; }
@@ -106,7 +118,7 @@ header > * { pointer-events: auto; }
 .panel { display: flex; gap: 2px; padding: 5px; align-items: center; border-radius: 16px; }
 .panel button { width: 38px; height: 38px; }
 .divider { height: 20px; width: 1px; background: #e2e6ed; margin: 0 5px; flex: none; }
-#board-menu { gap: 10px; padding: 7px 13px 7px 8px; height: 50px; max-width: min(calc(50% - 198px), 355px); }
+#board-menu { gap: 10px; padding: 7px 13px 7px 8px; height: 50px; max-width: min(calc(50% - 222px), 355px); }
 #board-menu img { flex: none; }
 #board-menu span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 16px; font-weight: 600; }
 #board-menu .icon { color: #7a8492; width: 16px; margin-left: 1px; stroke-width: 2.3; }
@@ -114,11 +126,14 @@ header > * { pointer-events: auto; }
 #tools button { width: 43px; height: 41px; border-radius: 12px; }
 #tools .icon { width: 23px; height: 23px; }
 #tools button[aria-pressed="true"], #shapes[aria-expanded="true"], #shape-menu button[aria-pressed="true"] { --face: var(--pale); background: var(--face); color: #0674f9; }
-#shapes::before { content:""; position:absolute; right:4px; bottom:5px; border:3px solid transparent; border-right-color: currentColor; border-bottom-color: currentColor; }
-#shapes[aria-expanded="true"]::after { display:none; }
-#shape-menu { top: calc(var(--top) + 62px); left: 50%; transform: translateX(-50%); width: 218px; }
-#shape-menu button { display: flex; width: 100%; justify-content: flex-start; gap: 12px; padding: 11px; font-size: 14px; }
-#shape-menu kbd { margin-left: auto; color: #6e7785; }
+#shapes::before, #pictures::before { content:""; position:absolute; right:4px; bottom:5px; border:3px solid transparent; border-right-color: currentColor; border-bottom-color: currentColor; }
+#shapes[aria-expanded="true"]::after, #pictures[aria-expanded="true"]::after { display:none; }
+#pictures[aria-expanded="true"] { color: var(--blue); background: var(--pale); }
+#shape-menu, #picture-menu { top: calc(var(--top) + 62px); left: 50%; transform: translateX(-50%); width: 218px; }
+:is(#shape-menu, #picture-menu) button { display: flex; width: 100%; justify-content: flex-start; gap: 12px; padding: 11px; font-size: 14px; }
+:is(#shape-menu, #picture-menu) kbd { margin-left: auto; color: #6e7785; }
+#picture-menu { width: min(244px, 94vw); }
+#picture-target { border-top: 1px solid var(--rim); padding: 9px 10px 3px; margin-top: 4px; }
 #actions { display: flex; align-items: center; gap: 12px; }
 #actions .panel { gap: 0; }
 #actions .icon { width: 21px; height: 21px; }
@@ -137,7 +152,7 @@ header > * { pointer-events: auto; }
 #help { border-radius: 50%; width: 42px; height: 42px; }
 #help .icon { width: 22px; height: 22px; stroke-width: 2.1; }
 #hint { bottom: calc(var(--bottom) + 3px); left: 50%; transform: translateX(-50%); padding: 10px 16px; border-radius: 22px; white-space: nowrap; color: white; background: #273244eb; font-size: 13px; pointer-events: none; }
-#format { padding: 4px; border-radius: 14px; z-index: 5; gap: 0; box-shadow: 0 4px 18px #263f6020; flex-direction:column; }
+#format { width: max-content; max-width: calc(100vw - 12px); padding: 4px; border-radius: 14px; z-index: 5; gap: 0; box-shadow: 0 4px 18px #263f6020; flex-direction:column; }
 .format-main, .options { display:flex; align-items:center; }
 #format button { width: 33px; height: 34px; border-radius: 9px; }
 #format .options { width:100%; border-top:1px solid var(--rim); margin-top:3px; padding:3px 0 0; gap:2px; }
@@ -185,7 +200,7 @@ dialog input { margin-top: 18px; width: 100%; background: #f5f7fa; padding: 11px
 @media (min-width: 681px) and (max-width: 780px) {
   #tools { gap: 1px; }
   #tools button { width: 39px; }
-  #board-menu { max-width: calc(50% - 169px); }
+  #board-menu { max-width: calc(50% - 190px); }
 }
 @media (max-width: 680px) {
   :root { --edge: 12px; }
@@ -194,9 +209,9 @@ dialog input { margin-top: 18px; width: 100%; background: #f5f7fa; padding: 11px
   #board-menu span { font-size: 14px; }
   #board-menu img { width: 28px; height: 28px; }
   #tools { top: calc(100dvh - var(--top) - var(--bottom) - 58px); padding: 6px; border-radius: 19px; gap:1px; }
-  #tools button { width: clamp(36px, calc((100vw - 65px) / 7), 49px); height: 44px; }
+  #tools button { width: clamp(30px, calc((100vw - 57px) / 8), 49px); height: 44px; }
   #tools .divider { margin-inline: 3px; }
-  #shape-menu { top:auto; bottom:calc(var(--bottom) + 70px); }
+  #shape-menu, #picture-menu { top:auto; bottom:calc(var(--bottom) + 70px); }
   #tools [data-tip]:hover::after { top: auto; bottom: calc(100% + 12px); }
   #actions .panel { padding: 3px; border-radius: 14px; }
   #actions .panel button { width: 35px; height: 36px; }
@@ -210,9 +225,11 @@ dialog input { margin-top: 18px; width: 100%; background: #f5f7fa; padding: 11px
   #status { gap: 7px; }
   #help { width: 38px; height: 38px; }
   #shortcuts, #hint { bottom: calc(var(--bottom) + 126px); }
-  #hint { max-width: 95vw; font-size: 12px; text-align: center; padding: 9px 13px; }
+  #hint { width: max-content; max-width: 95vw; white-space: normal; font-size: 12px; text-align: center; padding: 9px 13px; }
   #boards { top: calc(var(--top) + 52px); }
+  #format .options { flex-wrap: wrap; }
   #format button { width: 31px; }
+  #palette button { width: clamp(23px, 7.4vw, 27px); }
 }
 @media (max-height: 480px) {
   #saved { display: none; }
