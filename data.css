@@ -1,0 +1,41 @@
+* { box-sizing:border-box }
+:root { color:#373c36;background:#faf7ef;font:16px/1.7 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;--green:#2d6459;--edge:#e2dfd3 }
+body { margin:auto;width:min(780px,90%);padding-bottom:70px }
+header,nav,.summary,.intro,.actions,li { display:flex;align-items:center;justify-content:space-between;gap:16px }
+header { padding:24px 0;border-bottom:1px solid var(--edge) }
+nav { gap:22px }
+a { color:var(--green);text-decoration:none;font-weight:600 }
+a:hover { text-decoration:underline }
+.intro { margin:52px 0 30px }
+.kicker { font-size:11px;letter-spacing:.18em;font-weight:700;color:var(--green) }
+h1,h2,p { margin:0 }
+h1 { font-size:clamp(32px,6vw,52px);line-height:1.4;letter-spacing:.02em;margin:5px 0 12px;font-family:Georgia,"Songti SC",serif }
+h1 span { color:#c0693a }
+h2 { font-size:18px;font-weight:650 }
+p,.summary span { color:#686d63;font-size:15px }
+svg { width:165px;flex-shrink:0;transform:rotate(4deg);margin-right:3% }
+section { background:#fffef9;border:1px solid var(--edge);border-radius:22px;padding:clamp(18px,4vw,36px);box-shadow:0 6px 0 #3b392407 }
+ul { margin:15px 0 22px;padding:0;list-style:none }
+li { padding:13px 0;font-size:15px;border-top:1px solid #edeae1 }
+li span { text-align:right;color:#566f62;font-size:14px;overflow-wrap:anywhere }
+li strong { font-weight:550;flex:none }
+.actions { justify-content:start;gap:10px;flex-wrap:wrap }
+button { font-weight:600;font-family:inherit;font-size:15px;background:var(--green);color:white;border:1px solid var(--green);border-radius:12px;padding:13px 22px;cursor:pointer }
+button.secondary { background:transparent;color:var(--green) }
+button:hover { box-shadow:0 2px 6px #0035231f }
+button:disabled { cursor:wait;opacity:.55 }
+#message:not(:empty) { display:block;margin-top:14px;color:var(--green);font-size:14px }
+#message.error { color:#a23d28 }
+#preview { border-top:1px dashed var(--edge);margin-top:24px;padding-top:22px }
+#preview p,aside p { margin:9px 0;font-size:14px }
+#preview .actions { margin-top:18px }
+aside { margin:30px 8px }
+aside h2 { font-size:16px }
+@media(max-width:580px) {
+  header { font-size:14px;padding:16px 0 }
+  .intro { position:relative;margin:30px 0 20px }
+  .intro p:not(.kicker) { font-size:14px }
+  svg { position:absolute;width:82px;right:0;top:-5px }
+  button { padding:12px 8px;flex:auto;font-size:14px }
+  .summary span,li span { font-size:13px }
+}

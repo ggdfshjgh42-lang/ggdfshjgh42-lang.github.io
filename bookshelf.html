@@ -9,12 +9,14 @@
     <link rel="stylesheet" href="blog.css">
     <link rel="stylesheet" href="bookshelf.css">
     <link rel="stylesheet" href="reader-screen.css">
-    <script src="book-library.js" defer></script>
-    <script src="bookshelf.js" defer></script>
-    <script src="reader-screen.js?v=20261112-pdf-2" defer></script>
+    <script src="personal.js?v=20261226" defer></script>
+    <script src="book-library.js?v=20261226" defer></script>
+    <script src="bookshelf.js?v=20261226" defer></script>
+    <script src="reader-screen.js?v=20261226" defer></script>
     <link rel="stylesheet" href="theme.css?v=20261116-warm1">
     <link rel="stylesheet" href="visual.css?v=20261118-curious1">
     <link rel="stylesheet" href="interiors.css?v=20261118-curious1">
+    <link rel="stylesheet" href="local-shelf.css?v=20261226">
 </head>
 <body class="has-site-nav" data-section="reading" data-style="curious">
     <a class="skip-link" href="#my-books">跳到书籍列表</a>
@@ -24,7 +26,10 @@
     </div></nav>
     <main class="container shelf-home">
         <header class="shelf-hero">
-            <div class="shelf-hero-copy"><p class="eyebrow"><span class="status-dot" aria-hidden="true"></span> A LITTLE ROOM FOR READING</p><h1>把时间，<br>留给一本书<span>。</span></h1><p>收藏想读的，也重读喜欢的。<br>从上次停下的那一页，接着往下看。</p><a href="#my-books" class="explore-link">去书架看看 <span aria-hidden="true">↓</span></a></div>
+            <div class="shelf-hero-copy"><p class="eyebrow"><span class="status-dot" aria-hidden="true"></span> A LITTLE ROOM FOR READING</p><h1>把时间，<br>留给一本书<span>。</span></h1><p>收藏想读的，也重读喜欢的。<br>从上次停下的那一页，接着往下看。</p><a href="#my-books" class="explore-link">去书架看看 <span aria-hidden="true">↓</span></a>
+                <button type="button" id="import-books" class="local-button">＋ 本地导入</button>
+                <input type="file" id="local-files" accept=".txt,.epub,.pdf,text/plain,application/pdf,application/epub+zip" multiple hidden>
+                <span id="import-status" role="status"></span></div>
             <div class="shelf-art" aria-hidden="true"><div class="book-stack"><div class="art-book art-book-one"><span>保持<br>好奇</span><i>FANTASTIC MATRIX</i></div><div class="art-book art-book-two"><span>慢慢<br>读</span><i>A SMALL LIBRARY</i></div><div class="art-book art-book-three"><span>翻开<br>一页</span><i>ONE PAGE AT A TIME</i></div></div><div class="art-shelf-line"></div><span class="shelf-art-note">✳ &nbsp; 读到哪里，都算有收获</span></div>
         </header>
         <section class="continue-panel" id="continue-reading" aria-label="继续阅读" hidden><div><p class="eyebrow">PICK UP WHERE YOU LEFT OFF</p><h2 id="resume-title"></h2><p id="resume-detail"></p></div><a id="resume-book" class="shelf-button" href="bookshelf.html">继续阅读 <span aria-hidden="true">→</span></a></section>
@@ -46,9 +51,13 @@
             <div id="empty-shelf" class="empty-shelf" hidden><span class="empty-symbol" aria-hidden="true">▤</span><h3 id="empty-title">书架，等你放上第一本书。</h3><p id="empty-detail">导入喜欢的书，再从这里慢慢读。</p><a class="shelf-button secondary" id="empty-action" href="#add-books">看看怎么加书 <span aria-hidden="true">↗</span></a></div>
             <noscript><p class="shelf-warning">请启用 JavaScript 以显示书架和打开在线阅读器。</p></noscript>
         </section>
-        <details class="import-guide" id="add-books"><summary><span><span aria-hidden="true">＋</span> 给书架添一本书</span><span class="guide-chevron" aria-hidden="true">⌄</span></summary><div class="import-content"><p>将 <strong>EPUB、PDF 或 TXT</strong> 文件上传到网站仓库的 <code>books/</code> 文件夹。提交到 <code>main</code>，等待网站更新后，点击「刷新」，新书就会出现在这里。</p><p>文件名可以写成 <code>书名 - 作者.epub</code>，也可以按文件夹分类，例如 <code>books/文学/书名.epub</code>。封面、简介等资料可以在 <code>books/catalog.json</code> 中补充。</p><a class="import-link" href="https://github.com/ggdfshjgh42-lang/ggdfshjgh42-lang.github.io/upload/main/books" target="_blank" rel="noopener noreferrer">去 GitHub 上传书籍 <span aria-hidden="true">↗</span></a><p class="guide-footnote">阅读进度保存在当前浏览器，换设备不会自动同步。</p></div></details>
+        <details class="import-guide" id="add-books"><summary><span><span aria-hidden="true">＋</span> 管理本机书籍</span><span class="guide-chevron" aria-hidden="true">⌄</span></summary><div class="import-content">
+        <p>可多选 TXT、EPUB 或 PDF，每本最多 100 MB。导入的书只保存在当前浏览器。换设备或清除网站数据前，请先<a href="data.html">备份个人数据</a>。</p>
+        <p>轻点正文打开菜单，可添加书签或查看笔记。长按选中文字，或点「选文」后依次点首尾两个字，就能划线、批注和摘录。PDF 请在同一页内选字。扫描页可在「笔记」里给当前位置写批注。</p>
+        <button type="button" id="more-local" class="local-button">＋ 导入本机书籍</button>
+        <div id="local-list"></div><details><summary>在公开书架添加书籍</summary><p>将 <strong>EPUB、PDF 或 TXT</strong> 文件上传到网站仓库的 <code>books/</code> 文件夹。提交到 <code>main</code>，等待网站更新后，点击「刷新」，新书就会出现在这里。</p><p>文件名可以写成 <code>书名 - 作者.epub</code>，也可以按文件夹分类，例如 <code>books/文学/书名.epub</code>。封面、简介等资料可以在 <code>books/catalog.json</code> 中补充。</p><a class="import-link" href="https://github.com/ggdfshjgh42-lang/ggdfshjgh42-lang.github.io/upload/main/books" target="_blank" rel="noopener noreferrer">去 GitHub 上传书籍 <span aria-hidden="true">↗</span></a><p class="guide-footnote">阅读进度保存在当前浏览器，换设备不会自动同步。</p></details></div></details>
     </main>
-    <footer><div class="container footer-inner"><div><a class="footer-wordmark" href="index.html">fantastic matrix</a><p>一页一页，读进自己的时间里。</p></div><div class="footer-details"><a href="index.html">返回首页 <span aria-hidden="true">↗</span></a></div></div></footer>
+    <footer><div class="container footer-inner"><div><a class="footer-wordmark" href="index.html">fantastic matrix</a><p>一页一页，读进自己的时间里。</p></div><div class="footer-details"><a href="data.html">数据备份与恢复</a><a href="index.html">返回首页 <span aria-hidden="true">↗</span></a></div></div></footer>
 </body>
 </html>
 

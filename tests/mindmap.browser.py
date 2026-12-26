@@ -31,7 +31,7 @@ def clipboard_image(page, color, width=480):
 
 
 def image_ready(page, width):
-    page.wait_for_function("w => document.querySelector('.box img')?.naturalWidth === w", arg=width)
+    page.wait_for_function("w => [...document.querySelectorAll('.box img')].some(img => img.naturalWidth === w)", arg=width)
 
 
 def download(page, selector):
@@ -67,6 +67,7 @@ def check_board(page):
     clipboard_image(page, "#c35030", 320)
     key("Control+v")
     image_ready(page, 320)
+    expect(loc(".shape img")).to_have_count(2)
     expect(loc(".shape textarea")).to_be_focused()
     page.keyboard.insert_text("保留")
     key("Enter")
@@ -80,7 +81,7 @@ def check_board(page):
     expect(loc("#picture-viewer")).to_be_visible()
     key("Escape")
     loc("#clear-picture").click()
-    expect(loc(".shape img")).to_have_count(0)
+    expect(loc(".shape img")).to_have_count(1)
     expect(loc(".shape span")).to_have_text("原文字保留")
     key("Control+z")
     page.reload()
@@ -93,16 +94,24 @@ def check_board(page):
         const img = new Image();
         img.src = 'data:image/png;base64,' + payload;
         await img.decode();
-        const ctx = document.createElement('canvas').getContext('2d');
-        ctx.drawImage(img, -Math.floor(img.width / 2), -Math.floor(img.height / 2));
-        return [...ctx.getImageData(0, 0, 1, 1).data];
-    }""", exported) == [195, 80, 48, 255]
+        const canvas = document.createElement('canvas');
+        canvas.width=img.width;canvas.height=img.height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img,0,0);
+        const pixels = ctx.getImageData(0,0,img.width,img.height).data;
+        let red = false, green = false;
+        for (let i=0;i<pixels.length;i+=4) {
+            if (pixels[i]===195 && pixels[i+1]===80 && pixels[i+2]===48) red = true;
+            if (pixels[i]===35 && pixels[i+1]===124 && pixels[i+2]===86) green = true;
+        }
+        return red && green;
+    }""", exported)
     loc(".box").click()
     key("Control+d")
-    expect(loc(".box img")).to_have_count(2)
+    expect(loc(".box img")).to_have_count(4)
     backup = download(page, "#backup-json")
     data = json.loads(backup)
-    assert len(data["images"]) == 1
+    assert len(data["images"]) == 2
     assert "base64" not in page.evaluate("localStorage.getItem('qingtu.freeboard.v1')")
 
     loc("#new").click()
@@ -185,7 +194,7 @@ def check_mobile(page, backup, png):
     loc("#board-menu").tap()
     loc("#backup-file").set_input_files({"name": "board.json", "mimeType": "application/json", "buffer": backup})
     image_ready(page, 320)
-    expect(loc(".shape img")).to_have_count(2)
+    expect(loc(".shape img")).to_have_count(4)
     page.reload()
     image_ready(page, 320)
     loc("#board-menu").tap()
@@ -198,6 +207,93 @@ def check_mobile(page, backup, png):
                                          "buffer": json.dumps(old).encode()})
     expect(loc(".box")).to_have_attribute("title", "备注：原备注")
     expect(loc(".box span")).to_have_text("记录")
+
+
+def drag(page, x, y, tx, ty, release=True):
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(tx, ty, steps=9)
+    if release:
+        page.mouse.up()
+
+def check_selection_and_layout(p):
+    loc = p.locator
+    p.click('#new')
+
+    def current():
+        return p.evaluate("() => {const d=JSON.parse(localStorage.getItem('qingtu.freeboard.v1'));return d.boards.find(b=>b.id===d.active)}")
+
+    def items():
+        return current()['items']
+    for i, (x, y) in enumerate([(320, 340), (560, 340), (840, 410)]):
+        p.mouse.dblclick(x, y)
+        p.keyboard.insert_text('记录' + str(i + 1))
+        p.keyboard.press('Enter')
+    p.click('#board-menu')
+    p.click('#marquee')
+    drag(p, 230, 270, 633, 408)
+    expect(loc('.box.selected')).to_have_count(2)
+    prev = items()
+    drag(p, 320, 340, 356, 408, False)
+    expect(loc('.guide')).to_have_count(1)
+    p.mouse.up()
+    after = items()
+    assert after[0]['x'] == prev[0]['x'] + 36 and after[0]['y'] == after[1]['y'] == after[2]['y']
+    p.click('#duplicate')
+    assert len(items()) == 5
+    p.click('#remove')
+    assert len(items()) == 3
+    p.keyboard.press('Control+z')
+    assert len(items()) == 5
+    p.keyboard.press('Control+y')
+    assert len(items()) == 3
+    p.mouse.click(356, 410)
+    p.click('#lock-selection')
+    assert items()[0]['locked']
+    drag(p, 356, 410, 451, 515)
+    p.keyboard.press('Delete')
+    assert len(items()) == 3 and items()[0]['x'] == after[0]['x']
+    p.click('#lock-selection')
+    assert not items()[0]['locked']
+    p.keyboard.press('Control+f')
+    p.fill('#find-text', '记录')
+    expect(loc('#find-count')).to_have_text('1 / 3')
+    p.keyboard.press('Enter')
+    expect(loc('.selected span')).to_have_text('记录2')
+    p.keyboard.press('Escape')
+    p.click('#in')
+    drag(p, 930, 650, 1045, 710)
+    p.wait_for_function("document.querySelector('#percent').textContent === '120%'")
+    p.wait_for_timeout(500)  # Wait for the camera debounce.
+    pos = current()['view']
+    p.reload()
+    assert current()['view'] == pos, (current()['view'], pos)
+    p.click('#board-menu')
+    p.click('#focus-mode')
+    expect(loc('#tools')).to_be_hidden()
+    p.mouse.click(500, 600)
+    p.click('#exit-focus')
+    expect(loc('#tools')).to_be_visible()
+    loc('.box').nth(1).click()
+    p.click('#pictures')
+    with p.expect_file_chooser() as fc:
+        p.click('#choose-picture')
+    pictures = p.evaluate("() => ['#b22314','#0d715b'].map((color,i)=>{\n            const c=document.createElement('canvas');c.width=200;c.height=140+i*30;\n            const ctx=c.getContext('2d');ctx.fillStyle=color;ctx.fillRect(0,0,200,180);\n            return c.toDataURL().split(',')[1]})")
+    fc.value.set_files([{'name': str(i) + '.png', 'mimeType': 'image/png', 'buffer': base64.b64decode(pic)} for i, pic in enumerate(pictures)])
+    expect(loc('.box img')).to_have_count(2)
+    p.click('#typeset')
+    p.fill('#font-size', '26')
+    p.select_option('#font-weight', '700')
+    p.eval_on_selector('#font-color', "(el)=>{el.value='#cc4411';el.dispatchEvent(new Event('input'))}")
+    p.select_option('#arrange', 'free')
+    p.click('#previous-slot')
+    rect = loc('#sample-content img').first.bounding_box()
+    drag(p, rect['x'] + 20, rect['y'] + 20, rect['x'] + 37, rect['y'] + 39)
+    p.click('#apply-layout .primary')
+    new = items()[1]
+    assert new['fontSize'] == 26 and new['fontColor'] == '#cc4411' and (new['fontWeight'] == 700) and (new['arrange'] == 'free') and (new['picture']['px'] > 0), new
+    p.reload()
+    p.wait_for_function('Array.from(document.querySelectorAll(".box img")).filter(i=>i.naturalWidth>0).length===2')
 
 
 def main():
@@ -216,6 +312,7 @@ def main():
             desktop.on("pageerror", lambda e: errors.append(str(e)))
             desktop.goto(address)
             backup, png = check_board(desktop)
+            check_selection_and_layout(desktop)
             phone = browser.new_page(is_mobile=True, has_touch=True, viewport={"width": 360, "height": 780})
             phone.on("pageerror", lambda e: errors.append(str(e)))
             phone.goto(address)

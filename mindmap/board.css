@@ -282,3 +282,48 @@ dialog input { margin-top: 18px; width: 100%; background: #f5f7fa; padding: 11px
 .node-plus:hover,.node-plus:focus-visible{background:var(--blue);color:#fff}
 
 #boards .site-board-link{display:flex;align-items:center;min-height:36px;padding:6px 10px;font-size:14px;color:#385c55;text-decoration:none;border-radius:8px}#boards .site-board-link:hover,#boards .site-board-link:focus-visible{background:var(--pale);outline-offset:-2px}
+
+/* Only the contextual controls expand. Keep the canvas and main toolbar fixed. */
+#format button,#boards button,#composition button { touch-action:manipulation }
+#boards .view-tools { display:grid;grid-template-columns:1fr 1fr;gap:4px }
+#boards .view-tools button { padding:9px;justify-content:center;border:1px solid var(--rim);white-space:nowrap }
+#boards #snap-enabled[aria-pressed="true"],#format #lock-selection[aria-pressed="true"] { color:var(--blue);background:var(--pale) }
+#format.compact :is(.options,#palette,#typeset,#edit,.divider),.multiple .node-plus,.locked .node-plus { display:none!important }
+#selection-count { padding:0 8px;font-size:13px;color:var(--blue) }
+#format #typeset { font-weight:650;letter-spacing:-.5px }
+#format #next-picture { color:var(--blue);background:var(--pale) }
+.box.locked { cursor:default }
+#boxes.multiple .box.selected { outline:none }
+#find-panel,#exit-focus { position:fixed;z-index:9;top:var(--top);right:var(--edge);max-width:calc(100vw - 2*var(--edge)) }
+#find-panel input { max-width:200px;min-width:0;flex:1 1 auto;padding:6px 8px;user-select:text;-webkit-user-select:text }
+#find-panel button { width:32px;font-size:19px }
+#find-count { font-size:12px;white-space:nowrap;color:#5b736f }
+#exit-focus { padding:10px 14px;font-size:14px;color:var(--blue) }
+.focus-mode :is(header,#zoom,#status,#format,.node-plus,.fold-count,#empty) { display:none!important }
+.with-picture:is(.box,#sample-content) > :is(span,textarea,img) { position:absolute;grid-row:auto;transform:translate(-50%,-50%) }
+.with-picture:is(.box,#sample-content) > :is(span,textarea) { z-index:1 }
+.box.with-picture > img { pointer-events:auto;user-select:none;-webkit-user-drag:none }
+.box.with-picture > .node-plus,.box.with-picture > .fold-count { z-index:2 }
+#composition { width:min(440px,95vw);max-height:92dvh;overflow:auto;padding:20px }
+#sample-area { margin:15px 0;background:#f1f6f4;border:1px solid var(--rim);border-radius:12px;height:clamp(116px,28dvh,230px);position:relative;overflow:hidden }
+#sample-content { position:absolute;left:50%;top:50%;translate:-50% -50%;display:grid;place-content:center;white-space:pre;text-align:center;touch-action:none;box-shadow:0 2px 10px #20354815 }
+#sample-content .current { outline:2px solid #277b68;outline-offset:2px }
+#sample-content.manual :is(img,span) { cursor:grab }
+#composition .settings-row { display:flex;align-items:end;justify-content:space-between;gap:6px;margin-top:12px;color:#56726b;font-size:13px }
+#composition .settings-row :is(select,input,button) { display:block;padding:6px 9px;background:#f2f6f5;border-radius:8px;border:none;margin:5px 0 0;height:36px;font:14px system-ui;color:#283836 }
+#composition .settings-row button:disabled { opacity:.45 }
+#composition :is(#font-size,#font-color) { width:66px }
+#composition #scale-photo { flex:1;min-width:0;width:auto;padding:0;margin:0;height:24px;accent-color:var(--blue) }
+#composition .settings-row:last-of-type { align-items:center }
+#composition .primary { color:white;background:var(--blue) }
+#composition p { font-size:13px;line-height:1.6;color:#52716a }
+@media(max-width:430px) {
+  #format .format-main { max-width:100% }
+  #format .format-main button { width:clamp(26px,8vw,32px) }
+  #format #palette button { width:clamp(19px,6.1vw,26px) }
+  #format #palette button::before { width:15px;height:15px }
+  #format .format-main .divider { margin-inline:2px }
+  #composition { padding:14px }
+  #composition .settings-row :is(input,button,select) { padding:5px 6px;font-size:13px }
+  #composition :is(#font-size,#font-color) { width:55px }
+}

@@ -202,7 +202,7 @@ def check_site(browser, origin, books, artifacts):
     with context.expect_page() as new_page:
         page.locator(".book-card").first.click(modifiers=["Control"])
     opened = new_page.value
-    opened.wait_for_load_state("domcontentloaded")
+    opened.wait_for_url(re.compile(r"reader\.html\?book="), wait_until="domcontentloaded")
     assert "reader.html?book=" in opened.url
     expect(page.locator(".reading-overlay")).to_have_count(0)
     opened.close()
@@ -277,6 +277,93 @@ def check_pdf_compatibility(browser, origin, books):
     print("PASS PDF without newer Promise APIs in page/worker, rapid navigation, zoom and resume", flush=True)
     context.close()
 
+def check_local_library(browser, origin):
+    context = browser.new_context(viewport={"width": 360, "height": 780}, is_mobile=True, has_touch=True)
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(origin + "/bookshelf.html")
+    book = {"name": "导入例子.txt", "mimeType": "text/plain",
+            "buffer": ("第一章 测试\n" + "本机书籍的摘录与批注。\n" * 60).encode()}
+    page.locator("#local-files").set_input_files([book, book])
+    expect(page.locator("#category-filter")).to_have_value("本机导入")
+    expect(page.locator(".book-card")).to_have_count(1)
+    book_url = page.locator(".book-card").first.evaluate("a => a.href")
+    page.goto(book_url)
+    expect(page.locator("#notes-toggle")).to_be_enabled(timeout=10000)
+    # Select a phrase from right to left with two taps, without native handles.
+    page.touchscreen.tap(160, 360)
+    page.locator("#pick-text").tap()
+    paragraph = page.frame_locator("#reading-frame").locator("p").first
+    for index in [3, 0]:
+        point = paragraph.evaluate("""(el,i) => {
+            const r = el.ownerDocument.createRange();
+            r.setStart(el.firstChild,i);
+            r.setEnd(el.firstChild,i+1);
+            const b = r.getBoundingClientRect();
+            const f = el.ownerDocument.defaultView.frameElement.getBoundingClientRect();
+            return [f.left+b.x+b.width/2, f.top+b.y+b.height/2];
+        }""", index)
+        page.touchscreen.tap(*point)
+    page.locator("[data-kind=line]").tap()
+    page.wait_for_function("async () => (await Personal.allMarks())[0]?.quote === '本机书籍'")
+    for kind in ["note", "quote"]:
+        page.frame_locator("#reading-frame").locator("p").first.evaluate("""el => {
+            const d = el.ownerDocument, range = d.createRange();
+            range.selectNodeContents(el);
+            d.getSelection().removeAllRanges();
+            d.getSelection().addRange(range);
+        }""")
+        page.locator("[data-kind=" + kind + "]").tap()
+        if kind == "note":
+            page.fill("#note-body", "本机笔记")
+            page.locator("#note-form button[type=submit]").tap()
+            expect(page.locator("#note-editor")).to_be_hidden()
+        expect(page.locator("#selection-tools")).to_be_hidden()
+    page.locator("#reader-controls-toggle").focus()
+    page.locator("#add-bookmark").tap()
+    page.wait_for_function("async () => (await Personal.allMarks()).length === 4")
+    page.evaluate("""() => {
+        localStorage.setItem('optics-roadmap-notes-2026-v1', JSON.stringify({'0-0':'备份笔记'}));
+        localStorage.setItem('unrelated','not for export');
+    }""")
+    page.goto(origin + "/data.html")
+    with page.expect_download() as download:
+        page.locator("#download").tap()
+    backup = {"name": "personal.zip", "mimeType": "application/zip",
+              "buffer": download.value.path().read_bytes()}
+    context.close()
+
+    restored = browser.new_page()
+    restored.on("pageerror", lambda error: errors.append(str(error)))
+    restored.goto(origin + "/data.html")
+    restored.evaluate("localStorage.setItem('optics-roadmap-notes-2026-v1',JSON.stringify({'0-0':'当前笔记'}))")
+    restored.locator("#file").set_input_files({**backup, "buffer": backup["buffer"][:40]})
+    expect(restored.locator("#message")).to_have_class("error")
+    expect(restored.locator("#preview")).to_be_hidden()
+    for count in [1, 0]:
+        restored.locator("#file").set_input_files(backup)
+        expect(restored.locator("#preview")).to_be_visible()
+        restored.click("#restore")
+        expect(restored.locator("#message")).to_contain_text(f"新增 {count} 本书")
+    assert restored.evaluate("localStorage.getItem('unrelated')") is None
+    notes = restored.evaluate("JSON.parse(localStorage.getItem('optics-roadmap-notes-2026-v1'))['0-0']")
+    assert notes.startswith("当前笔记") and notes.count("备份笔记") == 1
+    restored.goto(book_url)
+    expect(restored.locator("#notes-toggle")).to_be_enabled(timeout=10000)
+    restored.locator("#reader-controls-toggle").focus()
+    restored.click("#notes-toggle")
+    expect(restored.locator("#note-entries article")).to_have_count(4)
+    expect(restored.locator("#note-entries")).to_contain_text("本机笔记")
+    with restored.expect_download() as export:
+        restored.click("#export-notes")
+    markdown = export.value.path().read_text(encoding="utf-8")
+    assert all(word in markdown for word in ["划线", "摘录", "书签", "本机笔记"])
+    assert not errors, errors
+    restored.close()
+    print("PASS local import, annotations and repeated restore in a clean profile", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--browser", default=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE") or shutil.which("chromium"))
@@ -289,6 +376,7 @@ def main():
         try:
             check_site(browser, origin, books, args.artifacts_dir)
             check_pdf_compatibility(browser, origin, books)
+            check_local_library(browser, origin)
         finally:
             browser.close()
 

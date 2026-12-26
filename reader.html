@@ -7,13 +7,17 @@
   <meta name="description" content="Fantastic Matrix 在线阅读：在书页之间，留一点自己的时间。">
   <title>在线阅读 | Fantastic Matrix</title>
   <link rel="stylesheet" href="reader.css?v=20261112-pdf-2">
-  <script src="book-library.js" defer></script>
-  <script src="pdf-reader.js?v=20261112-pdf-2" defer></script>
-  <script src="reader.js?v=20261116-warm1" defer></script>
-  <script src="reader-screen.js?v=20261112-pdf-2" defer></script>
-    <link rel="stylesheet" href="theme.css?v=20261116-warm1">
-    <link rel="stylesheet" href="visual.css?v=20261118-curious1">
-    <link rel="stylesheet" href="interiors.css?v=20261118-curious1">
+  <script src="personal.js?v=20261226" defer></script>
+  <script src="book-library.js?v=20261226" defer></script>
+  <script src="pdf-reader.js?v=20261226" defer></script>
+
+  <script src="reader-screen.js?v=20261226" defer></script>
+  <link rel="stylesheet" href="theme.css?v=20261116-warm1">
+  <link rel="stylesheet" href="visual.css?v=20261118-curious1">
+  <link rel="stylesheet" href="interiors.css?v=20261118-curious1">
+  <link rel="stylesheet" href="annotations.css?v=20261226">
+  <script src="annotations.js?v=20261226" defer></script>
+  <script src="reader.js?v=20261226" defer></script>
 </head>
 <body data-section="reader" data-style="curious">
   <a class="skip-link" href="#reader-stage">跳到正文</a>
@@ -28,6 +32,9 @@
   </header>
   <div class="reader-tools" aria-label="阅读设置">
     <button type="button" id="directory-toggle" aria-expanded="false" aria-controls="reader-sidebar">☰ <span>目录</span></button>
+    <button type="button" id="notes-toggle" disabled>笔记</button>
+    <button type="button" id="pick-text" disabled>选文</button>
+    <button type="button" id="add-bookmark" disabled>＋ 书签</button>
     <div class="tool-group" id="font-tools"><button type="button" id="font-smaller" aria-label="缩小字号">A−</button><output id="font-size">18</output><button type="button" id="font-larger" aria-label="放大字号">A＋</button></div>
     <div class="tool-group theme-tools" role="group" aria-label="阅读配色"><button type="button" data-theme="paper" aria-label="纸张配色" title="纸张" aria-pressed="true">纸</button><button type="button" data-theme="light" aria-label="明亮配色" title="明亮" aria-pressed="false">日</button><button type="button" data-theme="dark" aria-label="深色配色" title="深色" aria-pressed="false">夜</button></div>
     <label class="encoding-tool" id="encoding-tool" hidden>编码 <select id="text-encoding" aria-label="文字编码"><option value="auto">自动</option><option value="utf-8">UTF-8</option><option value="gb18030">GB18030 / GBK</option><option value="utf-16le">UTF-16</option></select></label>
@@ -49,6 +56,22 @@
     <button type="button" id="next-chapter" aria-label="下一章或下一页" disabled><span>下一章</span> →</button>
   </footer>
   <div class="reader-toast" id="reader-toast" role="status" aria-live="polite"></div>
+  <div id="pick-guide" hidden><span role="status"></span><button type="button" id="cancel-pick">取消</button></div>
+  <div id="selection-tools" role="group" aria-label="选中文字" hidden>
+    <button data-kind="line">划线</button><button data-kind="note">批注</button><button data-kind="quote">摘录</button>
+    <button id="dismiss-selection" aria-label="取消选择">×</button>
+  </div>
+  <dialog class="notes-panel" id="notes-panel" aria-label="本书笔记">
+    <header><strong>本书笔记</strong><button id="close-notes" aria-label="关闭笔记">×</button></header>
+    <nav><button id="page-note">＋ 当前位置批注</button><button id="export-notes">导出笔记</button></nav>
+    <div id="note-entries"></div>
+  </dialog>
+  <dialog class="notes-panel" id="note-editor" aria-label="写批注">
+    <form id="note-form"><strong>写批注</strong><p id="note-selection"></p>
+      <textarea id="note-body" placeholder="记下你的想法…" aria-label="批注内容" required maxlength="20000"></textarea>
+      <nav><button type="button" id="cancel-note">取消</button><button type="submit">保存批注</button></nav>
+    </form>
+  </dialog>
 </body>
 </html>
 

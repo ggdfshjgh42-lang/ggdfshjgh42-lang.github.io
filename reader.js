@@ -205,6 +205,7 @@
     });
   }
   async function fetchBytes() {
+    if (state.book.blob) return new Uint8Array(await state.book.blob.arrayBuffer());
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 90000);
     try {
@@ -384,6 +385,7 @@
         if (token !== state.renderToken) { resolve(); return; }
         const doc = frame.contentDocument;
         bindReadingSurface(doc, () => doc.getSelection());
+        notes.bindChapter(doc);
         enterReadingMode();
         const restore = () => { restoreRatio(state.ratio); if (hash) { const target = doc.getElementById(hash); if (target) target.scrollIntoView(); } };
         restore(); requestAnimationFrame(restore);
@@ -415,10 +417,12 @@
       console.error('PDF component failed:', error);
       throw new Error('PDF 阅读组件未能载入。请刷新后重试，或通过上方「原文件」打开。');
     }
+    state.TextLayer = pdfjs.TextLayer;
     pdfjs.GlobalWorkerOptions.workerSrc = new URL('vendor/pdfjs/pdf.worker.mjs?v=5.6.205-legacy-1', location.href).href;
     let task, timer;
     try {
-      task = pdfjs.getDocument({url:library.urlFor(state.book.path),isEvalSupported:false,enableXfa:false,useSystemFonts:true,cMapUrl:new URL('vendor/pdfjs/cmaps/',location.href).href,cMapPacked:true,standardFontDataUrl:new URL('vendor/pdfjs/standard_fonts/',location.href).href,wasmUrl:new URL('vendor/pdfjs/wasm/',location.href).href});
+      const source = state.book.blob ? { data:await fetchBytes() } : {url:library.urlFor(state.book.path)};
+      task = pdfjs.getDocument({...source,isEvalSupported:false,enableXfa:false,useSystemFonts:true,cMapUrl:new URL('vendor/pdfjs/cmaps/',location.href).href,cMapPacked:true,standardFontDataUrl:new URL('vendor/pdfjs/standard_fonts/',location.href).href,wasmUrl:new URL('vendor/pdfjs/wasm/',location.href).href});
       task.onProgress = ({loaded, total}) => {
         $('message-detail').textContent = total > 0 ? '正在载入 PDF：' + Math.min(100, Math.round(loaded / total * 100)) + '%' : '正在载入 PDF，请稍等。';
       };
@@ -465,6 +469,7 @@
       enterReadingMode();
       state.pdfReader = new window.PDFReading.Viewer({
         pdf:state.pdf, container:$('pdf-view'), pages:$('pdf-pages'), text:$('pdf-text'), title:state.book.title,
+        textLayer: (box, text, viewport) => notes.pdfLayer(box, text, viewport),
         zoom:saved.pdfZoom || 1, locked:saved.pdfZoomLocked === true,
         onChange:syncPDFControls, onGesture:() => setReaderControls(false), onError:errorMessage
       });
@@ -484,6 +489,7 @@
     state.pdfReader.setZoom(value).catch(errorMessage);
   }
   function keyboard(event) {
+    if (document.querySelector('dialog[open]')) return;
     if (event.key === 'Tab' && immersive()) {
       keyboardControls = true;
       if (controlsHidden()) {
@@ -509,7 +515,12 @@
     $('book-title').textContent = book.title;
     $('book-format').textContent = book.format.toUpperCase() + ' / FANTASTIC MATRIX';
     document.title = book.title + ' · 在线阅读';
-    $('original-link').href = library.urlFor(book.path); $('original-link').hidden = false;
+    if (book.blob) {
+      $('original-link').href = URL.createObjectURL(book.blob);
+      $('original-link').download = book.name;
+    } else $('original-link').href = library.urlFor(book.path);
+    $('original-link').hidden = false;
+    await notes.load();
     const saved = library.readProgress(book.path) || {};
     if (book.format === 'pdf') {
       await loadPDF(); await showPDFPage(saved.page || 1, saved);
@@ -562,6 +573,7 @@
     if (state.pdfReader && state.ready) { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { restoringScrollUntil = performance.now() + 250; state.pdfReader.resize(); },250); }
     else if (state.ready) restoreRatio(state.ratio);
   });
-  start().catch(errorMessage);
+  const notes = createAnnotations({ state, frame, frameRatio, toast, showChapter, setReaderControls, persist });
+  start().then(() => notes.ready()).catch(errorMessage);
 })();
 

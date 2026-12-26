@@ -77,7 +77,7 @@
       };
       collect(root,0);
       const ys=new Map();
-      if (ordered.some(n => n.picture)) {
+      if (ordered.some(n => n.picture || n.fontSize)) {
         // Only the branch with a picture needs extra height. Allocate its
         // space bottom-up, then center each group of children on its parent.
         const height = new Map(), childHeight = new Map(), gap = 35;
@@ -201,7 +201,9 @@
   const pointer = e => ({ x: e.clientX, y: e.clientY });
   const point = p => p.x + ' ' + p.y;
   const snapshot = () => JSON.stringify(board.items);
-  const pictureIds = boards => new Set(boards.flatMap(b => b.items.filter(i => i.picture).map(i => i.picture.id)));
+  const { pictureIds, photos } = BoardData;
+  const groupIds = new Set();
+  let photoIndex = 0, viewTimer, snapEnabled = true;
   const storedPictures = pictureIds(state.boards);
   function releasePictures() {
     const used = pictureIds(state.boards), obsolete = [];
@@ -253,6 +255,7 @@
     to.push(snapshot());
     board.items = JSON.parse(from.pop());
     selected = null;
+    groupIds.clear();
     render();
     save();
   }
@@ -276,31 +279,11 @@
   }
   // The picture and caption share a center. Inscribe their rectangular content
   // inside curved/diamond shapes so that neither text nor image is cropped.
-  function pictureLayout(item, text) {
-    const pic = item.picture, type = item.shape || item.nodeShape;
-    const hasText = !!item.text || editing?.item === item;
-    const loose = pic.loose && !hasText;
-    const scale = type === 'diamond' ? 2 : ['ellipse', 'oval', 'pill'].includes(type) ? Math.SQRT2 : 1;
-    const pad = loose ? 0 : item.shape ? 7 : 12;
-    const gap = hasText ? 7 : 0;
-    const lines = hasText ? text.lines : [], caption = lines.length * text.lh;
-    const content = hasText ? text.content : 0;
-    let ratio = pic.size / Math.max(pic.w, pic.h);
-    if (item.shape) {
-      const maxW = Math.max(18, item.w / scale - 2 * pad);
-      const maxH = Math.max(18, item.h / scale - 2 * pad - caption - gap);
-      ratio = Math.min(maxW / pic.w, maxH / pic.h);
-    }
-    const iw = pic.w * ratio, ih = pic.h * ratio;
-    const w = Math.max(item.w || 0, (Math.max(iw, content) + 2 * pad) * scale);
-    const h = Math.max(item.h || 0, (ih + caption + gap + 2 * pad) * scale);
-    const radius = loose || item.paperShape ? 0 : type === 'rect' ? 1 : type === 'pill' ? h / 2 : text.radius;
-    return { ...text, lines, content, w, h, radius, picture: { w: iw, h: ih, gap, y: -(caption + gap) / 2 },
-      textY: (ih + gap) / 2 };
-  }
   function layout(item) {
-    const [size, weight, padding, margin, radius] = item.shape ? [17, 500, 12, 9, 5] : item.tone === 'blue' ?
+    let [size, weight, padding, margin, radius] = item.shape ? [17, 500, 12, 9, 5] : item.tone === 'blue' ?
       [23, 600, 29, 17, 18] : item.tone === 'paper' ? [17, 500, 21, 11, 12] : [19, 600, 25, 14, 15];
+    size = item.fontSize || size;
+    weight = item.fontWeight || weight;
     const font = weight + ' ' + size + 'px ' + family;
     const ellipse = item.shape === 'ellipse';
     const limit = item.shape ? Math.max(68, item.w * (ellipse ? .72 : 1) - 2 * padding - 6) : 310;
@@ -309,7 +292,7 @@
     let max = 0;
     for (const line of lines) max = Math.max(max, measure.measureText(line).width);
     const lh = Math.round(size * 1.45), content = Math.max(Math.ceil(max) + 5, size * 3.5);
-    if (item.picture) return pictureLayout(item, { lines, content, font, lh, radius });
+    if (item.picture) return BoardComposition.measure(item, { lines, content, font, lh, radius }, !!item.text || editing?.item === item);
     if (item.shape) {
       const hasText = item.text || editing?.item === item;
       const w = hasText ? Math.max(item.w, (content + 2 * padding) * (ellipse ? 1.25 : 1)) : item.w;
@@ -338,22 +321,6 @@
       text: item.clearFill ? colors.paper.text : color.text,
       border: colors[item.outline].line, thickness: item.noBorder ? 0 : item.thickness };
   }
-  function updatePicture(item, el, layout) {
-    const { id } = item.picture;
-    let img = el.querySelector('img');
-    if (!img || img.dataset.picture !== id) {
-      img?.remove();
-      img = new Image();
-      img.draggable = false;
-      img.alt = item.text ? item.text + '的配图' : '画布图片';
-      img.dataset.picture = id;
-      el.append(img);
-      BoardPictures.source(id).then(url => { img.src = url; }).catch(() => {
-        img.alt = '图片丢失，请从备份恢复';
-      });
-    }
-    Object.assign(img.style, { width: layout.w + 'px', height: layout.h + 'px', marginBottom: layout.gap + 'px' });
-  }
   function updateBox(item, el) {
     const sz = layout(item), color = boxStyle(item);
     sizes.set(item.id, sz);
@@ -367,14 +334,14 @@
     el.style.borderWidth = color.thickness + 'px';
     el.style.setProperty('--line', color.border);
     el.style.setProperty('--fill', color.fill);
-    el.style.setProperty('--text', color.text);
+    el.style.setProperty('--text', item.fontColor || color.text);
     el.classList.toggle('solid', item.tone === 'blue' && !item.shape && !skinOf(item));
     el.classList.toggle('paper-finish',!!skinOf(item)||!!item.paperShape&&!item.clearFill);
     if (item.shape) { el.classList.add('shape'); el.dataset.shape = item.shape; }
     if (item.legacyNote) el.title = '备注：' + item.legacyNote;
     el.classList.toggle('with-picture', !!item.picture);
     el.classList.toggle('loose-picture', !!item.picture?.loose && !item.text);
-    if (item.picture) updatePicture(item, el, sz.picture);
+    if (item.picture) BoardComposition.paint(el, sz);
     const child = el.firstElementChild;
     if (child.tagName !== 'TEXTAREA') {
       child.textContent = sz.lines.join('\n');
@@ -384,15 +351,16 @@
     child.style.height = sz.lh * sz.lines.length + 'px';
   }
   function tableSize(item) {
-    const width = item.width, fonts = ['600 16px ' + family, '400 16px ' + family];
+    const width = item.width, size = item.fontSize || 16, lh = Math.round(size * 1.375);
+    const fonts = [600,400].map(weight => (item.fontWeight || weight) + ' ' + size + 'px ' + family);
     let h = 0;
     const rows = item.cells.map((cells, r) => {
       const font = fonts[r ? 1 : 0], lines = cells.map(text => wrap(text, font, width - 23));
-      const height = Math.max(44, 18 + 22 * Math.max(...lines.map(group => group.length)));
+      const height = Math.max(44, 18 + lh * Math.max(...lines.map(group => group.length)));
       h += height;
       return { lines, font, height, top: h - height };
     });
-    return { h, w: width * item.cells[0].length, rows };
+    return { h, w: width * item.cells[0].length, rows, lh };
   }
   function updateTable(item, el) {
     const sz = tableSize(item), color = colors[item.tone];
@@ -405,7 +373,7 @@
     });
     el.style.setProperty('--line', color.border);
     el.style.setProperty('--fill', color.fill);
-    el.style.setProperty('--text', color.text);
+    el.style.setProperty('--text', item.fontColor || color.text);
     if (el.childElementCount) {
       if (editing?.item === item) editing.input.style.height = (sz.rows[editing.row].height - 14) + 'px';
       return;
@@ -419,6 +387,9 @@
       cell.setAttribute('aria-label', '第' + (row + 1) + '行第' + (col + 1) + '列');
       cell.dataset.row = row;
       cell.dataset.col = col;
+      cell.style.font = sz.rows[row].font;
+      cell.style.lineHeight = sz.lh + 'px';
+      if (item.fontColor) cell.style.color = item.fontColor;
       cell.textContent = group.join('\n');
       el.append(cell);
     }));
@@ -605,6 +576,7 @@
   }
 
   function transform() {
+    rememberView();
     paper.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.s + ')';
     paper.style.setProperty('--scale', view.s);
     let step = 24 * view.s;
@@ -683,7 +655,12 @@
   }
   function updateOptions(item) {
     $('picture-options').hidden = !item.picture;
-    $('clear-picture').hidden = !!item.picture?.loose && !item.text;
+    const count = photos(item).length;
+    photoIndex = clamp(photoIndex, 0, Math.max(0,count-1));
+    $('next-picture').hidden = count < 2;
+    $('next-picture').textContent = (photoIndex + 1) + ' / ' + count + ' ›';
+    $('typeset').hidden = !isBlock(item);
+    $('clear-picture').hidden = !!item.picture?.loose && !item.text && count < 2;
     $('palette').hidden = !!item.picture?.loose && !item.text;
     $('shape-options').hidden = !item.shape;
     $('link-options').hidden = item.type !== 'arrow';
@@ -721,7 +698,10 @@
     $('preview').replaceChildren();
     const item = obj.get(selected);
     for (const [id, el] of elements) {
-      if (isBlock(obj.get(id))) el.classList.toggle('selected', id === selected);
+      if (isBlock(obj.get(id))) {
+        el.classList.toggle('selected', id === selected || groupIds.has(id));
+        el.classList.toggle('locked', !!obj.get(id).locked);
+      }
     }
     $('boxes').querySelectorAll('.hot').forEach(el => el.classList.remove('hot'));
     if (item?.type === 'table') {
@@ -730,7 +710,27 @@
       elements.get(item.id).children[activeCell.row * item.cells[0].length + activeCell.col].classList.add('hot');
     }
     format.hidden = !item || !!editing || !!pending;
+    const multiple = groupIds.size > 1;
+    $('boxes').classList.toggle('multiple',multiple);
     if (format.hidden) return;
+    const compact = multiple || !!item.locked;
+    format.classList.toggle('compact',compact);
+    $('lock-selection').setAttribute('aria-pressed',String(!!item.locked));
+    $('lock-selection').setAttribute('aria-label',item.locked ? '解锁' : '锁定');
+    $('lock-selection').dataset.tip = item.locked ? '解锁' : '锁定';
+    $('lock-selection').querySelector('path').setAttribute('d',item.locked ? 'M7 11V7a5 5 0 0110 0v4' : 'M7 11V7a5 5 0 0110 0');
+    $('selection-count').textContent = multiple ? '已选 '+groupIds.size+' 个' : '已锁定';
+    $('selection-count').hidden = !compact;
+    $('remove').hidden = !!item.locked;
+    $('duplicate').hidden = false;
+    if (compact) {
+      for (const i of chosen()) {
+        const b = bounds(i), gap = 4/view.s;
+        make('rect',{x:b.x-gap,y:b.y-gap,width:b.w+2*gap,height:b.h+2*gap,rx:gap,stroke:'#237866','stroke-width':1.6/view.s},$('preview'));
+      }
+      placeFormat(item);
+      return;
+    }
     if (item.type === 'arrow') {
       const { start, end, d } = connection(item);
       make('path', { d, stroke: '#147dff29', 'stroke-width': 8 / view.s }, $('preview'));
@@ -758,7 +758,8 @@
     placeFormat(item);
   }
   function select(id = null) {
-    if (selected !== id) paintBorder = false;
+    groupIds.clear();
+    if (selected !== id) { paintBorder = false; photoIndex = 0; }
     selected = id;
     updateSelection();
   }
@@ -767,7 +768,7 @@
     btn.dataset.tone = name;
     btn.onclick = () => {
       const item = obj.get(selected);
-      if (!item) return;
+      if (!item || item.locked || groupIds.size) return;
       const before = snapshot();
       if (item.type === 'ink') item.strokes.forEach(s => { s[0] = color.line; });
       else if (item.shape && paintBorder) { item.outline = name; item.noBorder = false; }
@@ -782,7 +783,7 @@
   const focusBoard = () => canvas.focus({ preventScroll: true });
   function changeSelected(change) {
     const item = obj.get(selected);
-    if (!item) return;
+    if (!item || item.locked || groupIds.size) return;
     const before = snapshot();
     change(item);
     commit(before);
@@ -807,33 +808,151 @@
   for (const btn of document.querySelectorAll('[data-route]')) {
     btn.onclick = () => changeSelected(item => { item.route = btn.dataset.route; });
   }
+  function chosen() {
+    return groupIds.size > 1 ? [...groupIds].map(id => obj.get(id)).filter(Boolean) :
+      selected && obj.has(selected) ? [obj.get(selected)] : [];
+  }
+  function selectMany(ids) {
+    const valid = [...new Set(ids)].filter(id => elements.has(id) && !obj.get(id)?.branch);
+    select(valid[0]);
+    if (valid.length > 1) {
+      valid.forEach(id => groupIds.add(id));
+      updateSelection();
+    }
+  }
+  function descendants() {
+    return [...new Set(chosen().flatMap(subtree))];
+  }
   function removeSelected() {
     if (!selected) return;
     const before = snapshot();
-    const removed = new Set(subtree(obj.get(selected)).map(item => item.id));
-    board.items = board.items.filter(item => !removed.has(item.id) && !removed.has(item.from?.id) && !removed.has(item.to?.id));
-    if (removed.size > 1) hint('已删除 ' + removed.size + ' 个主题，可撤销');
+    const removed = new Set(descendants().map(item => item.id));
+    const affects = item => removed.has(item.id) || removed.has(item.from?.id) || removed.has(item.to?.id);
+    if (board.items.some(item => item.locked && affects(item))) return hint('包含锁定对象，请先解锁');
+    board.items = board.items.filter(item => !affects(item));
+    if (removed.size > 1) hint('已删除 ' + removed.size + ' 个对象，可撤销');
     selected = null;
+    groupIds.clear();
     commit(before);
     focusBoard();
   }
+  function translate(item, origin, dx, dy) {
+    if (item.type === 'arrow') {
+      for (const k of ['from','to']) if (!origin[k].id) item[k] = { x:origin[k].x+dx, y:origin[k].y+dy };
+    } else {
+      item.x = origin.x + dx;
+      item.y = origin.y + dy;
+      if (Number.isFinite(origin.freeX)) {
+        item.freeX = origin.freeX + dx;
+        item.freeY = origin.freeY + dy;
+      }
+    }
+  }
   function duplicate() {
-    const item = obj.get(selected);
-    if (!item || item.type === 'arrow') return;
-    const before = snapshot(), copied = subtree(item), ids = new Map(copied.map(node => [node.id, uid()]));
+    if (!selected) return;
+    const before = snapshot(), copied = new Set(descendants());
+    for (const link of board.items) {
+      if (link.type === 'arrow' && copied.has(obj.get(link.from.id)) && copied.has(obj.get(link.to.id))) copied.add(link);
+    }
+    const ids = new Map([...copied].map(node => [node.id,uid()]));
+    const next = chosen().map(node => ids.get(node.id));
     for (const node of copied) {
-      const copy = JSON.parse(JSON.stringify(node));
+      const copy = structuredClone(node);
       copy.id = ids.get(node.id);
+      delete copy.locked;
       if (ids.has(node.parentId)) copy.parentId = ids.get(node.parentId);
-      copy.x += 24 / view.s;
-      copy.y += 36 / view.s;
-      if(Number.isFinite(copy.freeX))copy.freeX+=24/view.s;
-      if(Number.isFinite(copy.freeY))copy.freeY+=36/view.s;
+      if (node.type === 'arrow') {
+        for (const end of [copy.from,copy.to]) if (ids.has(end.id)) end.id = ids.get(end.id);
+      }
+      translate(copy,node,24/view.s,36/view.s);
       board.items.push(copy);
     }
-    selected = ids.get(item.id);
+    groupIds.clear();
+    selected = next[0];
     commit(before);
+    selectMany(next);
     focusBoard();
+  }
+  $('lock-selection').onclick = () => {
+    const before = snapshot(), items = chosen(), lock = !items.every(i => i.locked);
+    for (const item of items) {
+      // Freeze the current visual positions if an automatic tree would relocate a locked child.
+      const root = rootOf(item);
+      if (lock && root?.treeAuto) freezeTree(root);
+      item.locked = lock;
+    }
+    commit(before);
+    hint(lock ? '已锁定，选中后可解锁' : '已解锁');
+    focusBoard();
+  };
+  function freezeTree(root) {
+    root.treeAuto = false;
+    for (const node of subtree(root)) {
+      delete node.freeX;
+      delete node.freeY;
+    }
+  }
+  function marquee(g,p) {
+    const x = Math.min(g.p.x,p.x), y = Math.min(g.p.y,p.y);
+    const w = Math.abs(p.x-g.p.x), h = Math.abs(p.y-g.p.y);
+    $('preview').replaceChildren();
+    make('rect',{x,y,width:w,height:h,style:'fill:#327e721c',stroke:'#327e72','stroke-width':1.4/view.s},$('preview'));
+    return visibleItems.filter(i => {
+      if (i.branch || i.locked) return false;
+      const b = bounds(i);
+      return b.x >= x && b.y >= y && b.x + b.w <= x + w && b.y + b.h <= y + h;
+    }).map(i=>i.id);
+  }
+  function moveStart(start,item) {
+    const parts = descendants().filter(i=>!i.locked);
+    if (item.locked || !parts.some(i=>i.type !== 'arrow' || !i.from.id || !i.to.id)) return {...start,kind:'press',item};
+    const moving = new Set(parts);
+    const blocks = visibleItems.filter(i=>isBlock(i));
+    const mobileBlocks = blocks.filter(i=>moving.has(i)).map(bounds);
+    const fixed = blocks.filter(i=>!moving.has(i)).map(bounds);
+    const axes = (k,length) => {
+      if (!mobileBlocks.length) return null;
+      const a = Math.min(...mobileBlocks.map(b=>b[k])), z = Math.max(...mobileBlocks.map(b=>b[k]+b[length]));
+      return { edge:[a,(a+z)/2,z], targets:fixed.flatMap(b=>[b[k],b[k]+b[length]/2,b[k]+b[length]]) };
+    };
+    const trees = [...new Set(parts.map(rootOf))].filter(t=>t?.treeAuto && !moving.has(t));
+    return {...start,kind:'move',item,before:snapshot(),trees,
+      parts:parts.map(node=>({node,origin:{...node}})),x:axes('x','w'),y:axes('y','h')};
+  }
+  function align(axis,delta,horizontal,disabled) {
+    if (!axis || disabled || !snapEnabled) return delta;
+    let best = 6/view.s, target, adjusted;
+    for (const line of axis.targets) for (const edge of axis.edge) {
+      const diff = Math.abs(line - edge - delta);
+      if (diff < best) { best = diff; target = line; adjusted = line - edge; }
+    }
+    if (target === undefined) return delta;
+    const a = world({x:0,y:0}), b = world({x:innerWidth,y:innerHeight});
+    const coords = horizontal ? {x1:target,x2:target,y1:a.y,y2:b.y} : {x1:a.x,x2:b.x,y1:target,y2:target};
+    make('line',{...coords,class:'guide',stroke:'#db7047','stroke-width':1.3/view.s,'stroke-dasharray':5/view.s},$('preview'));
+    return adjusted;
+  }
+  function moveSelection(g,p,disableSnap) {
+    format.hidden = true;
+    canvas.classList.add('moving');
+    $('preview').replaceChildren();
+    const dx = align(g.x,p.x-g.p.x,true,disableSnap), dy = align(g.y,p.y-g.p.y,false,disableSnap);
+    for (const root of g.trees) if (root.treeAuto) {
+      freezeTree(root);
+      hint('已保留当前位置，切换为自由拖拽');
+    }
+    for (const {node,origin} of g.parts) {
+      translate(node,origin,dx,dy);
+      if (!rootOf(node)?.treeAuto) { delete node.freeX; delete node.freeY; }
+      const el = elements.get(node.id);
+      if (!el) continue;
+      if (isBlock(node)) {
+        const sz = sizes.get(node.id);
+        el.style.left = node.x - sz.w/2 + 'px';
+        el.style.top = node.y - sz.h/2 + 'px';
+      } else if (node.type === 'ink') positionInk(node,el);
+    }
+    for (const link of visibleItems) if (link.type === 'arrow') updateArrow(link);
   }
   function setTool(next, announce = true) {
     if (editing) finishEdit();
@@ -851,7 +970,7 @@
     select();
     focusBoard();
     const tips = {
-      text:'点一下画布即可打字', arrow:'从起点拖到终点，靠近图形即可吸附',
+      marquee:'拖出方框，完整圈住多个对象', text:'点一下画布即可打字', arrow:'从起点拖到终点，靠近图形即可吸附',
       pen:'画完按住半秒，自动修整直线、矩形或圆形',
       rect:'拖出矩形，按住 Shift 画正方形', ellipse:'点击放置正圆，拖动绘制椭圆',
       line:'拖出直线，也可以依次点选两个端点', connector:'从一个对象拖到另一个，随移动自动连接',
@@ -868,6 +987,7 @@
     startEdit(item, before, firstChar);
   }
   function createMind(p, target) {
+    if (target?.locked || groupIds.size) return hint('请先选择一个未锁定的对象');
     const before = snapshot();
     setTool('select', false);
     if (isNode(target)) return addTopic(target);
@@ -886,6 +1006,7 @@
     hint('输入主题后按 Tab 向下展开，按回车完成编辑');
   }
   function addTopic(node, sibling = false) {
+    if (node?.locked || groupIds.size) return hint('请先选择一个未锁定的对象');
     if (!isNode(node)) return;
     const before = snapshot();
     const parent = sibling && node.parentId ? obj.get(node.parentId) : node;
@@ -927,6 +1048,7 @@
     startEdit(item, before);
   }
   function toggleBranch(node) {
+    if (node?.locked || groupIds.size) return hint('请先选择一个未锁定的对象');
     if (!children.has(node.id)) return;
     const before = snapshot();
     node.collapsed = !node.collapsed;
@@ -938,6 +1060,7 @@
   $('topic-layout').onclick = () => changeSelected(item=>{
     const root=rootOf(item); if(!root)return;
     const all=subtree(root);
+    if (all.some(n=>n.locked)) return hint('请先解锁这张导图中的主题');
     if(root.treeAuto){
       root.treeAuto=false;
       for(const n of all){
@@ -1008,6 +1131,7 @@
     if (editingNext) editCell(item);
   }
   function pasteGrid(item, value) {
+    if (item?.locked || groupIds.size) return hint('请先选择一个未锁定的对象');
     const { row, col } = activeCell;
     const data = value.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').map(s => s.split('\t'));
     if (editing) finishEdit();
@@ -1039,7 +1163,8 @@
     }
     return p;
   }
-  async function insertPicture(source, target = pictureTarget(), position = picturePosition()) {
+  async function insertPicture(source, target = pictureTarget(), position = picturePosition(), replaceAt = -1) {
+    if (target?.locked || groupIds.size > 1) return hint('请先选择一个未锁定的图形');
     const owner = board, id = uid();
     hideMenus();
     let prepared;
@@ -1057,21 +1182,29 @@
       return;
     }
     if (owner !== board || gesture || $('dialog').open || $('picture-viewer').open ||
-        (target && (obj.get(target.id) !== target || !elements.has(target.id)))) {
+        (target && (target.locked || obj.get(target.id) !== target || !elements.has(target.id)))) {
       BoardPictures.discard([id]).catch(() => {});
       return hint('画布或选中内容已变化，请重新插入');
     }
-    const replacement = !!target?.picture;
+    const replacement = !!photos(target)[replaceAt];
     const longest = Math.max(w, h);
     const size = target?.picture?.size || (target ? 180 :
       Math.min(380, canvas.clientWidth * .72 / view.s, canvas.clientHeight * .48 / view.s));
     const picture = { id, w, h, size: clamp(Math.min(size, Math.max(80, longest)), 32, 8192),
       loose: !target || !!target.picture?.loose };
+    const attach = () => {
+      const list = photos(target);
+      if (replacement) list[replaceAt] = { ...list[replaceAt], ...picture };
+      else list.push(picture);
+      BoardData.replace(target, list);
+      photoIndex = list.length - 1;
+      if (replacement) photoIndex = replaceAt;
+    };
     if (editing && editing.item === target) {
       // Keep the textarea, selection and IME in place. Finish/escape will
       // commit/cancel the image together with this edit.
       storedPictures.add(id);
-      target.picture = picture;
+      attach();
       updateBox(target, editing.el);
       linked(target.id);
       ensureVisible();
@@ -1084,7 +1217,7 @@
         target = box(position.x, position.y, '');
         board.items.push(target);
       }
-      target.picture = picture;
+      attach();
       selected = target.id;
       commit(before);
       const at = screen(target), sz = sizes.get(target.id);
@@ -1104,31 +1237,48 @@
     if (!open) return;
     const target = pictureTarget();
     $('picture-target').textContent = target
-      ? (target.picture ? '替换框内图片，保留文字' : '插入选中的框内，保留文字')
+      ? (target.picture ? '追加图片，保留原有图文' : '插入选中的框内，保留文字')
       : '作为独立图片插入画布';
     $('picture-menu').hidden = false;
     $('pictures').setAttribute('aria-expanded', 'true');
   };
-  function choosePicture(target) {
+  function choosePicture(target, replaceAt = -1) {
     const input = $('picture-file');
     hideMenus();
     input.value = '';
-    input.onchange = () => {
-      if (input.files[0]) insertPicture(input.files[0], target);
+    input.multiple = replaceAt < 0;
+    input.onchange = async () => {
+      const files = Array.from(input.files);
+      for (const file of files) await insertPicture(file, target, undefined, replaceAt);
       input.value = '';
     };
     input.click();
   }
   $('choose-picture').onclick = () => choosePicture(pictureTarget());
   $('paste-picture').onclick = () => insertPicture(BoardPictures.clipboard());
-  $('replace-picture').onclick = () => choosePicture(obj.get(selected));
-  $('clear-picture').onclick = () => changeSelected(item => { delete item.picture; });
+  $('replace-picture').onclick = () => choosePicture(obj.get(selected), photoIndex);
+  $('clear-picture').onclick = () => changeSelected(item => {
+    const list = photos(item);
+    list.splice(photoIndex, 1);
+    BoardData.replace(item, list);
+  });
+  $('next-picture').onclick = () => {
+    photoIndex = (photoIndex + 1) % photos(obj.get(selected)).length;
+    updateSelection();
+  };
+  $('typeset').onclick = () => {
+    const item = obj.get(selected);
+    BoardComposition.open(item, photoIndex, layout, boxStyle, (draft, index) => {
+      photoIndex = index;
+      changeSelected(original => Object.assign(original, draft));
+    });
+  };
   const viewer = $('picture-viewer');
   $('view-picture').onclick = async () => {
     const item = obj.get(selected);
     if (!item?.picture) return;
     try {
-      const url = await BoardPictures.source(item.picture.id);
+      const url = await BoardPictures.source(photos(item)[photoIndex].id);
       if (item !== obj.get(selected)) return;
       viewer.querySelector('img').src = url;
       viewer.showModal();
@@ -1157,7 +1307,7 @@
     else hint('请拖入 PNG、JPG 等常用图片');
   });
   document.addEventListener('paste', e => {
-    if (e.defaultPrevented || $('dialog').open || viewer.open || gesture) return;
+    if ($('composition').open || !finder.hidden || e.defaultPrevented || $('dialog').open || viewer.open || gesture) return;
     const item = obj.get(selected);
     const text = e.clipboardData?.getData('text/plain');
     // Spreadsheet applications may send both a grid and its screenshot.
@@ -1171,6 +1321,7 @@
     insertPicture(file);
   });
   function editCell(item, firstChar) {
+    if (item?.locked || groupIds.size) return hint('请先选择一个未锁定的对象');
     if (editing || item?.type !== 'table') return;
     const { row, col } = activeCell, el = elements.get(item.id);
     const cell = el.children[row * item.cells[0].length + col];
@@ -1210,6 +1361,7 @@
     ensureVisible();
   }
   function startEdit(item, before = snapshot(), firstChar) {
+    if (item?.locked || groupIds.size) return hint('请先选择一个未锁定的对象');
     if (item?.type === 'table') return editCell(item, firstChar);
     if (editing || !item || item.type !== 'box') return;
     const el = elements.get(item.id);
@@ -1370,7 +1522,8 @@
     } else {
       const pic = g.origin.picture;
       const delta = (dx * g.sx * pic.w + dy * g.sy * pic.h) * Math.max(pic.w, pic.h) / (pic.w ** 2 + pic.h ** 2);
-      item.picture = { ...pic, size: clamp(pic.size + delta, 32, 8192) };
+      const ratio = clamp(pic.size + delta, 32, 8192) / pic.size;
+      BoardData.replace(item, photos(g.origin).map(p => ({...p, size:clamp(p.size * ratio,32,8192)})));
     }
     const sz = layout(item);
     item.x = g.origin.x + (sz.w - g.rect.w) * g.sx / 2;
@@ -1454,6 +1607,19 @@
     }
     const start = { at, p, pid: e.pointerId, moved: false };
     const panOnly = space || e.button === 1;
+    if (!panOnly && (tool === 'marquee' || tool === 'select' && e.shiftKey && !id)) {
+      select();
+      gesture = {...start,kind:'marquee'};
+      return;
+    }
+    if (tool === 'select' && e.shiftKey && id && !panOnly) {
+      if (obj.get(id)?.locked) return hint('已锁定');
+      const ids = new Set(chosen().filter(i=>!i.locked).map(i=>i.id));
+      if (ids.has(id)) ids.delete(id); else ids.add(id);
+      selectMany([...ids]);
+      lastTap = null;
+      return;
+    }
     if (panOnly || tool === 'select' && !id && !end && !corner) {
       if (!panOnly) select();
       gesture = { ...start, kind: 'pan', view: { ...view }, panOnly };
@@ -1508,10 +1674,15 @@
     }
     const item = obj.get(id);
     if (!item) return;
-    select(id);
-    const move = !rootOf(item)?.treeAuto && (item.type !== 'arrow' || !item.from.id && !item.to.id);
-    gesture = { ...start, kind: move ? 'move' : 'press', item, before: snapshot(), origin: { ...item } };
-    if (isBlock(item)) gesture.group = subtree(item).map(block => ({ block, x:block.x, y:block.y }));
+    if (!groupIds.has(id)) {
+      if (selected !== id) photoIndex = 0;
+      if (e.target.dataset.index !== undefined) photoIndex = +e.target.dataset.index;
+      const which = photoIndex;
+      select(id);
+      photoIndex = which;
+      updateSelection();
+    }
+    gesture = moveStart(start,item);
   });
   canvas.addEventListener('pointermove', e => {
     const at = pointer(e);
@@ -1546,30 +1717,9 @@
     } else if (g.kind === 'resize') {
       resizeShape(g, p, e.shiftKey);
     } else if (g.kind === 'move') {
-      const { item, origin } = g;
-      const dx = p.x - g.p.x, dy = p.y - g.p.y;
-      format.hidden = true;
-      $('preview').replaceChildren();
-      canvas.classList.add('moving');
-      if (item.type === 'arrow') {
-        for (const key of ['from', 'to']) item[key] = { x: origin[key].x + dx, y: origin[key].y + dy };
-        updateArrow(item);
-      } else if (g.group) {
-        for (const { block, x, y } of g.group) {
-          block.x = x + dx;
-          block.y = y + dy;
-          if (!elements.has(block.id)) continue;
-          const sz = sizes.get(block.id);
-          const el = elements.get(block.id);
-          el.style.left = block.x - sz.w / 2 + 'px';
-          el.style.top = block.y - sz.h / 2 + 'px';
-        }
-        for (const link of visibleItems) if (link.type === 'arrow') updateArrow(link);
-      } else {
-        item.x = origin.x + dx;
-        item.y = origin.y + dy;
-        positionInk(item, elements.get(item.id));
-      }
+      moveSelection(g,p,e.altKey);
+    } else if (g.kind === 'marquee') {
+      marquee(g,p);
     } else if (g.kind === 'pen') {
       const events = e.getCoalescedEvents?.();
       if (events?.length) for (const event of events) trace(g, world(pointer(event)));
@@ -1593,6 +1743,13 @@
     canvas.classList.remove('moving');
     const at = pointer(e), p = world(at);
     if (g.moved || tool !== 'select') lastTap = null;
+    if (g.kind === 'marquee') {
+      const ids = marquee(g,p);
+      setTool('select',false);
+      selectMany(ids);
+      hint(ids.length ? '选中 '+ids.length+' 个对象' : '框内没有可选对象');
+      return;
+    }
     if (g.kind === 'shape') {
       const item = shape(g.shape, shapeArea(g, p, e.shiftKey));
       setTool('select', false);
@@ -1623,7 +1780,7 @@
         finishArrow(g);
       }
     } else if (g.moved && g.kind === 'move') commit(g.before);
-    else if (!g.moved && !g.panOnly && (g.kind === 'pan' || isBlock(g.item))) {
+    else if (!groupIds.size && !g.moved && !g.panOnly && (g.kind === 'pan' || isBlock(g.item))) {
       const now = performance.now();
       if (lastTap && lastTap.id === g.item?.id && now - lastTap.time < 420 && distance(lastTap.at, at) < 11) {
         lastTap = null;
@@ -1675,11 +1832,11 @@
         ctx.fillStyle = style.fill;
         ctx.fillRect(x, top, sz.w, row.height);
       }
-      ctx.fillStyle = r ? '#344359' : style.text;
+      ctx.fillStyle = item.fontColor || (r ? '#344359' : style.text);
       row.lines.forEach((lines, col) => {
         const left = x + col * item.width;
         ctx.strokeRect(left, top, item.width, row.height);
-        lines.forEach((line, i) => ctx.fillText(line, left + 10, top + row.height / 2 + (i - (lines.length - 1) / 2) * 22));
+        lines.forEach((line, i) => ctx.fillText(line, left + 10, top + row.height / 2 + (i - (lines.length - 1) / 2) * sz.lh));
       });
     });
     ctx.lineWidth = 2;
@@ -1689,8 +1846,7 @@
   async function exportImage() {
     const items = visibleItems, images = new Map();
     try {
-      for (const item of items) {
-        const id = item.picture?.id;
+      for (const item of items) for (const { id } of photos(item)) {
         if (!id || images.has(id)) continue;
         const image = new Image();
         image.src = await BoardPictures.source(id);
@@ -1738,15 +1894,14 @@
       ctx.fill();
       ctx.restore();
       if (style.thickness) ctx.stroke();
-      if (sz.picture) {
-        const p = sz.picture;
-        ctx.drawImage(images.get(item.picture.id), item.x - p.w / 2, item.y + p.y - p.h / 2, p.w, p.h);
+      for (const p of sz.pictures || []) {
+        ctx.drawImage(images.get(p.id), item.x + p.x - p.w / 2, item.y + p.y - p.h / 2, p.w, p.h);
       }
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = style.text;
+      ctx.fillStyle = item.fontColor || style.text;
       ctx.font = sz.font;
-      sz.lines.forEach((line, i) => ctx.fillText(line, item.x, item.y + (sz.textY || 0) + (i - (sz.lines.length - 1) / 2) * sz.lh));
+      sz.lines.forEach((line, i) => ctx.fillText(line, item.x + (sz.textX || 0), item.y + (sz.textY || 0) + (i - (sz.lines.length - 1) / 2) * sz.lh));
       if (item.collapsed && children.has(item.id)) {
         ctx.font = '600 13px ' + family;
         ctx.fillStyle = '#126ad4';
@@ -1785,15 +1940,107 @@
     $('board-menu').setAttribute('aria-expanded', 'false');
     $('help').setAttribute('aria-expanded', 'false');
   }
+  function restoreView() {
+    if (!board.view) return fit();
+    view.s = clamp(board.view.s,.05,4);
+    view.x = canvas.clientWidth/2 - board.view.x*view.s;
+    view.y = canvas.clientHeight/2 - board.view.y*view.s;
+    transform();
+  }
+  function rememberView() {
+    board.view = {...world({x:canvas.clientWidth/2,y:canvas.clientHeight/2}),s:view.s};
+    clearTimeout(viewTimer);
+    viewTimer = setTimeout(() => { if (!editing && (!gesture || ['pan','pinch'].includes(gesture.kind))) save(); },350);
+  }
+  const finder = $('find-panel'), query = $('find-text');
+  let matchIndex = 0;
+  function findNode(delta) {
+    const value = query.value.trim().toLowerCase();
+    const matches = value ? board.items.filter(i => isBlock(i) &&
+      [i.text,i.legacyNote,...(i.cells?.flat() || [])].some(s=>s?.toLowerCase().includes(value))) : [];
+    if (!matches.length) {
+      $('find-count').textContent = value ? '无结果' : '';
+      return;
+    }
+    matchIndex = delta ? (matchIndex + delta + matches.length) % matches.length : 0;
+    $('find-count').textContent = (matchIndex+1)+' / '+matches.length;
+    const item = matches[matchIndex], before = snapshot();
+    let p = item;
+    while (p?.parentId) { p = obj.get(p.parentId); if (p) p.collapsed = false; }
+    if (before !== snapshot()) commit(before);
+    if (item.cells) {
+      const row = item.cells.findIndex(r=>r.some(c=>c.toLowerCase().includes(value)));
+      if (row >= 0) activeCell = {row,col:item.cells[row].findIndex(c=>c.toLowerCase().includes(value))};
+    }
+    const size = sizes.get(item.id);
+    view.s = Math.max(.05,Math.min(Math.max(view.s,.85), (innerWidth-50)/size.w,(innerHeight-165)/size.h));
+    view.x = innerWidth/2-item.x*view.s;
+    view.y = (window.visualViewport?.height || innerHeight)/2-item.y*view.s;
+    select(item.id);
+    transform();
+  }
+  function closeFind() { finder.hidden = true; focusBoard(); }
+  $('find-node').onclick = () => {
+    setTool('select',false);
+    finder.hidden = false;
+    query.focus(); query.select();
+    if (query.value) findNode(0);
+  };
+  $('previous-hit').onclick = () => findNode(-1);
+  $('next-hit').onclick = () => findNode(1);
+  $('close-find').onclick = closeFind;
+  query.oninput = e => { if (!e.isComposing) findNode(0); };
+  query.oncompositionend = () => findNode(0);
+  finder.onkeydown = e => {
+    e.stopPropagation();
+    if (e.isComposing) return;
+    if (e.key === 'Escape') closeFind();
+    if (e.key === 'Enter' && e.target === query) { e.preventDefault(); findNode(e.shiftKey?-1:1); }
+  };
+  $('marquee').onclick = () => setTool('marquee');
+  $('snap-enabled').onclick = () => {
+    snapEnabled = !snapEnabled;
+    $('snap-enabled').setAttribute('aria-pressed',String(snapEnabled));
+    $('snap-enabled').textContent = '对齐吸附 · ' + (snapEnabled ? '开' : '关');
+  };
+  let exitTimer;
+  const focusing = () => document.body.classList.contains('focus-mode');
+  function revealExit() {
+    if (!focusing()) return;
+    $('exit-focus').hidden = false;
+    clearTimeout(exitTimer);
+    exitTimer = setTimeout(() => { $('exit-focus').hidden = true; },2500);
+  }
+  function leaveFocus() {
+    document.body.classList.remove('focus-mode');
+    $('exit-focus').hidden = true;
+    if (document.fullscreenElement) document.exitFullscreen().catch(()=>{});
+    updateSelection();
+  }
+  $('focus-mode').onclick = () => {
+    setTool('select',false);
+    document.body.classList.add('focus-mode');
+    document.documentElement.requestFullscreen?.().catch(()=>{});
+    hint('轻点空白处可退出专注，电脑按 Esc',3000);
+    revealExit();
+  };
+  $('exit-focus').onclick = leaveFocus;
+  document.addEventListener('fullscreenchange', () => {
+    if (focusing() && !document.fullscreenElement) leaveFocus();
+  });
+  canvas.addEventListener('pointermove', e => { if (e.clientY < 44) revealExit(); });
+  canvas.addEventListener('pointerdown', e => { if (!e.target.closest('[data-id]')) revealExit(); });
   function openBoard(b) {
     hideMenus();
     cancelGesture();
     undoStack.length = redoStack.length = 0;
     board = b;
+    groupIds.clear();
+    finder.hidden = true;
     selected = lastTap = null;
     render();
     setTool('select', false);
-    fit();
+    restoreView();
     save();
   }
   function createBoard() {
@@ -1877,65 +2124,13 @@
     setTimeout(()=>URL.revokeObjectURL(url),30000);
     hint('已导出所有画布，可重新导入');
   };
-  function validateBackup(data){
-    const fail=()=>{throw Error('bad backup')};
-    const num=(x,max=1e8)=>Number.isFinite(x)&&Math.abs(x)<=max;
-    const str=(x,max)=>typeof x==='string'&&x.length<=max;
-    const tone=x=>str(x,30)&&Object.hasOwn(colors,x);
-    const xy=x=>x&&num(x.x)&&num(x.y);
-    if(!['qingtu-backup-v1','qingtu-backup-v2'].includes(data?.format)||!Array.isArray(data.boards)||!data.boards.length||data.boards.length>150)fail();
-    return data.boards.map(b=>{
-      if(!b||!str(b.name,200)||!Array.isArray(b.items)||b.items.length>7000)fail();
-      const by=new Map();
-      const items=b.items.map(i=>{
-        if(!i||!str(i.id,120)||!i.id||by.has(i.id)||!['box','table','arrow','ink'].includes(i.type))fail();
-        if((i.type!=='arrow'&&!xy(i))||(i.type!=='ink'&&!tone(i.tone)))fail();
-        let o={id:i.id,type:i.type,tone:i.tone};
-        if(i.type!=='arrow')Object.assign(o,{x:i.x,y:i.y});
-        if(i.type==='box'){
-          if(!str(i.text,30000))fail();o.text=i.text;
-          if(str(i.legacyNote,10000))o.legacyNote=i.legacyNote;
-          if(i.shape){if(!['rect','ellipse'].includes(i.shape)||!num(i.w)||!num(i.h)||i.w<=0||i.h<=0||!tone(i.outline)||!num(i.thickness,20)||i.thickness<0)fail();
-            Object.assign(o,{shape:i.shape,w:i.w,h:i.h,outline:i.outline,thickness:i.thickness,clearFill:!!i.clearFill,noBorder:!!i.noBorder});
-            if(i.paperShape)o.paperShape=true;}
-          if(Object.hasOwn(i,'parentId')){if(i.parentId!==null&&!str(i.parentId,120))fail();o.parentId=i.parentId;o.collapsed=!!i.collapsed;
-            if(topicShapes.includes(i.nodeShape))o.nodeShape=i.nodeShape;
-            if(skinOf(i)){o.mindSkin=i.mindSkin;o.mindDepth=Number.isSafeInteger(i.mindDepth)&&i.mindDepth>=0?i.mindDepth:0;
-              if(i.mindCustom)o.mindCustom=true;}
-            if(i.treeAuto&&!i.parentId)o.treeAuto=true;
-            if(num(i.freeX)&&num(i.freeY)){o.freeX=i.freeX;o.freeY=i.freeY}}
-          if (i.picture) {
-            const p = i.picture;
-            if (data.format !== 'qingtu-backup-v2' || !str(p.id, 120) || !p.id || !num(p.size, 8192) || p.size < 32) fail();
-            o.picture = { id: p.id, size: p.size, loose: !!p.loose && !o.shape && !isNode(o) };
-          }
-        }else if(i.type==='table'){
-          if(!num(i.width,5000)||i.width<1||!Array.isArray(i.cells)||!i.cells.length||i.cells.length>150||!Array.isArray(i.cells[0])||!i.cells[0].length||i.cells[0].length>150||!i.cells.every(row=>Array.isArray(row)&&row.length===i.cells[0].length&&row.every(c=>str(c,30000))))fail();
-          Object.assign(o,{width:i.width,cells:i.cells});
-        }else if(i.type==='arrow'){
-          const point=p=>{if(p&&str(p.id,120)&&p.id)return{id:p.id};if(xy(p))return{x:p.x,y:p.y};fail()};
-          Object.assign(o,{from:point(i.from),to:point(i.to),head:i.head!==false});
-          if(['straight','curve','elbow'].includes(i.route))o.route=i.route;
-        }else{
-          if(!num(i.scale,1000)||i.scale<=0||!Array.isArray(i.strokes)||!i.strokes.every(s=>Array.isArray(s)&&s.length===3&&typeof s[0]==='string'&&/^#[0-9a-f]{3,8}$/i.test(s[0])&&num(s[1],1000)&&s[1]>0&&str(s[2],500000)&&/^[MLCQZ0-9 .,+eE-]+$/i.test(s[2])))fail();
-          Object.assign(o,{scale:i.scale,strokes:i.strokes});delete o.tone;
-        }
-        by.set(o.id,o);return o;
-      });
-      for(const i of items){
-        if(i.type==='arrow')for(const e of [i.from,i.to]){if(e.id&&!isBlock(by.get(e.id)))fail()}
-        if(isNode(i)){let p=i;const seen=new Set();while(p.parentId){if(seen.has(p.id))fail();seen.add(p.id);p=by.get(p.parentId);if(!isNode(p))fail()}}
-      }
-      return {id:uid(),name:b.name,items,...(str(b.legacyMapId,128)?{legacyMapId:b.legacyMapId}:{})};
-    });
-  }
   $('import-json').onclick=()=>{hideMenus();$('backup-file').click()};
   $('backup-file').onchange=async e=>{
     const f=e.target.files[0];e.target.value='';if(!f)return;
     try{
       if (f.size > 128 * 1024 * 1024) return hint('备份超过 128 MB，无法导入', 4000);
       const data = JSON.parse(await f.text());
-      const added = validateBackup(data);
+      const added = BoardData.validate(data);
       await BoardPictures.restore(added, data.images, uid);
       for (const id of pictureIds(added)) storedPictures.add(id);
       const names=new Set(state.boards.map(b=>b.name));
@@ -2028,14 +2223,18 @@
     }
     if (editing && e.target !== editing.input) finishEdit();
     if (!e.target.closest('.popover,#board-menu,#help,#shapes,#mind-menu-button,#pictures')) hideMenus();
+    if (!e.target.closest('#find-panel')) finder.hidden = true;
     if (!e.target.closest('#canvas')) lastTap = null;
   }, true);
 
   document.addEventListener('keydown', e => {
-    if (e.isComposing || e.keyCode === 229 || editing || $('dialog').open || viewer.open) return;
+    if ($('composition').open || e.isComposing || e.keyCode === 229 || editing || $('dialog').open || viewer.open) return;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
+    if (mod && key === 'f' && !gesture) { e.preventDefault(); $('find-node').click(); return; }
     if (key === 'escape') {
+      if (!finder.hidden) return closeFind();
+      if (focusing()) return leaveFocus();
       if (!$('picture-menu').hidden) {
         e.preventDefault(); hideMenus(); focusBoard(); return;
       }
@@ -2058,7 +2257,7 @@
     const item = obj.get(selected);
     if (key === 'delete' || key === 'backspace') {
       e.preventDefault();
-      if (item?.type === 'table') changeSelected(i => changeGrid(i, () => { i.cells[activeCell.row][activeCell.col] = ''; }));
+      if (!groupIds.size && item?.type === 'table') changeSelected(i => changeGrid(i, () => { i.cells[activeCell.row][activeCell.col] = ''; }));
       else removeSelected();
       return;
     }
@@ -2105,16 +2304,28 @@
     hands.clear();
     if (gesture) cancelGesture();
   });
-  window.addEventListener('pagehide', () => { if (editing) finishEdit(); });
+  // Never replace a newer copy (including a restore in another tab) with stale state.
+  window.addEventListener('pageshow', e => {
+    if (e.persisted && !lockedStorage && localStorage.getItem(storeKey) !== JSON.stringify(state)) location.reload();
+  });
+  window.addEventListener('storage', e => {
+    if (e.key !== storeKey || e.newValue === JSON.stringify(state)) return;
+    lockedStorage = true;
+    hint('另一页面已更新画布，请导出当前修改后刷新',0);
+    save();
+  });
+  window.addEventListener('pagehide', () => {
+    if (gesture) cancelGesture();
+    if (editing) finishEdit();
+    if (!lockedStorage) save();
+  });
   window.visualViewport?.addEventListener('resize', ensureVisible);
   let oldWidth = innerWidth, oldHeight = innerHeight;
   window.addEventListener('resize', () => {
-    const widthChange = Math.abs(oldWidth - innerWidth);
     view.x += (innerWidth - oldWidth) / 2;
     view.y += (innerHeight - oldHeight) / 2;
     oldWidth = innerWidth; oldHeight = innerHeight;
-    if (!editing && widthChange > 150) fit();
-    else transform();
+    transform();
   });
   $('empty').textContent = isTouch ? '轻点两下空白处，输入第一个想法' : '双击空白处，输入第一个想法';
   openBoard(board);

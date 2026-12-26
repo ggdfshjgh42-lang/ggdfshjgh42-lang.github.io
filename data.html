@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>个人数据 · Fantastic Matrix</title>
+  <meta name="theme-color" content="#fbf8f0">
+  <link rel="stylesheet" href="data.css?v=20261226">
+  <script defer src="vendor/jszip.min.js"></script>
+  <script defer src="content.js"></script>
+  <script defer src="personal.js?v=20261226"></script>
+  <script defer src="book-library.js?v=20261226"></script>
+  <script defer src="mindmap/board-data.js?v=20261226-edit"></script>
+  <script defer src="mindmap/pictures.js?v=20261226-edit"></script>
+  <script type="module" src="data.js?v=20261226"></script>
+</head>
+<body>
+  <header><a href="./">← 返回首页</a><nav><a href="bookshelf.html">书架</a><a href="mindmap/">脑图</a></nav></header>
+  <main>
+    <div class="intro">
+      <div><p class="kicker">FANTASTIC MATRIX</p>
+        <h1>个人数据<span>。</span></h1>
+        <p>换设备或清理浏览器前，先下载一份备份。<br>在另一台设备打开此页，选择备份文件即可恢复。</p>
+      </div>
+      <svg viewBox="0 0 180 158" fill="none" stroke="#3e463c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M20 61 136 53 161 76 144 132 30 139Z" fill="#f3c079"/>
+        <path d="M34 86 28 35 73 28 85 39 137 33 146 95" fill="#b4d3bf"/>
+        <path d="M57 81 62 18 128 23 143 41 138 93Z" fill="#fffdf7"/>
+        <path d="m128 23-1 17 16 1M76 39l34 3M76 52l50 3M75 64l34 2"/>
+        <path d="M17 71 63 73 74 91 110 89 122 73 164 74 155 136 34 141Z" fill="#f9ce91"/>
+        <path d="m81 110 28-1M18 26l-7-8M34 18l1-9M9 42l-6-1M158 42q-1 10-9 12 8 0 11 9 1-9 10-12-11 1-12-9Z"/>
+      </svg>
+    </div>
+    <section>
+      <div class="summary"><h2>当前浏览器</h2><span id="size"></span></div>
+      <ul id="counts"><li>正在读取本机记录…</li></ul>
+      <div class="actions">
+        <button id="download" disabled>下载全站备份 ↓</button>
+        <button id="pick" class="secondary" disabled>从备份恢复</button>
+        <input type="file" id="file" accept=".zip,application/zip" hidden>
+      </div>
+      <div id="preview" hidden>
+        <h2>待恢复的备份</h2>
+        <p id="summary"></p>
+        <p>同一本书只保留一份，阅读进度取较新记录。不同版本的画布和批注会保留副本。学习笔记合并，已有偏好、音乐画板和博客草稿优先保留本机版本。</p>
+        <p>请先关闭其他正在编辑本站的页面。只恢复自己保存的文件。</p>
+        <div class="actions"><button id="restore">确认合并</button><button class="secondary" id="cancel">取消</button></div>
+      </div>
+      <output role="status" id="message"></output>
+    </section>
+    <aside><h2>备份里有什么？</h2>
+      <p>ZIP 包含本机书籍、阅读记录与笔记、导图与配图、学习进度与笔记、音乐画板、游戏声音偏好和本机博客草稿。公开书籍和已发布文章留在网站上。</p>
+      <p>处理过程在这台设备上完成。备份未加密，请妥善保管。清除网站数据、使用无痕模式或更换浏览器，都可能导致本机记录不可用。</p>
+    </aside>
+  </main>
+</body>
+</html>

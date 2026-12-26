@@ -41,7 +41,8 @@
   }
 
   class Viewer {
-    constructor({pdf, container, pages, text, title, zoom = 1, locked = false, onChange, onGesture, onError}) {
+    constructor({pdf, container, pages, text, title, zoom = 1, locked = false, onChange, onGesture, onError, textLayer}) {
+      this.textLayer = textLayer;
       Object.assign(this, {pdf, container, pages, text, title, onChange, onGesture, onError});
       this.zoom = clamp(zoom, .5, 4);
       this.locked = !!locked;
@@ -181,6 +182,7 @@
         const item = this.metrics[i];
         this.rendering.get(i)?.task?.cancel();
         item.canvas?.remove(); item.canvas = null; item.generation = -1;
+        item.box.querySelector('.pdf-text-layer')?.remove();
         item.box.setAttribute('aria-busy', 'true');
         if (!this.rendering.has(i)) { item.page?.cleanup(); item.page = null; }
         this.settle(i, this.generation, false);
@@ -231,12 +233,14 @@
       await info.task.promise;
       if (this.destroyed || info.generation !== this.generation || !this.wanted.has(index)) return;
       item.canvas?.remove(); item.canvas = canvas; item.generation = info.generation;
-      item.box.append(canvas); item.box.setAttribute('aria-busy', 'false');
+      item.box.replaceChildren(canvas); item.box.setAttribute('aria-busy', 'false');
       this.syncCanvas(); this.settle(index, info.generation, true);
-      if (index === this.current) {
+      if (this.textLayer || index === this.current) {
         try {
           const text = await page.getTextContent();
+          if (this.destroyed || item.canvas !== canvas || info.generation !== this.generation) return;
           if (index === this.current && !this.destroyed) this.text.textContent = text.items.map(part => part.str).join(' ');
+          await this.textLayer?.(item.box, text, viewport);
         } catch { /* The raster page can still be read. */ }
       }
     }
@@ -267,6 +271,7 @@
         if (!this.locked) this.setZoom(this.zoom * Math.exp(-event.deltaY * .01), this.localPoint(event.clientX, event.clientY));
       }, {passive:false});
       this.listen(this.container, 'pointerdown', event => {
+        if (event.target.closest?.('.pdf-text-layer span')) return;
         if (event.pointerType === 'mouse' && event.button === 0) this.drag = {id:event.pointerId, x:event.clientX, y:event.clientY, left:this.container.scrollLeft, top:this.container.scrollTop, moved:false};
       }, {passive:true});
       this.listen(this.container, 'pointermove', event => {

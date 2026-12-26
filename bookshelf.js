@@ -25,7 +25,7 @@
     const cover = el('div', 'cover-content'); cover.append(el('span', 'cover-number', 'FM / ' + String(index + 1).padStart(2,'0')), el('span', 'cover-title', book.title), el('span', 'cover-rule'), el('span', 'cover-author', book.author || 'FANTASTIC MATRIX'));
     visual.append(cover);
     if (book.cover) { const image = el('img'); image.src = library.urlFor(book.cover); image.alt = ''; image.loading = 'lazy'; image.addEventListener('error', () => image.remove(), { once: true }); visual.append(image); }
-    visual.append(el('span', 'cover-format', book.format.toUpperCase()));
+    visual.append(el('span', 'cover-format', (book.local ? '本机 · ' : '') + book.format.toUpperCase()));
     const copy = el('div', 'book-copy'); copy.append(el('h3', '', book.title), el('p', 'book-author', book.author || book.category));
     const bottom = el('div', 'book-bottom'); bottom.append(el('span', '', book.author ? book.category : book.format.toUpperCase() + (book.size ? ' · ' + sizeText(book.size) : '')), el('span', 'book-reading-state is-' + status, record ? statusLabels[status] + ' · ' + percent(record) + '%' : '未读 · 翻开看看 ↗')); copy.append(bottom);
     if (record) { const meter = el('div', 'book-meter'); meter.setAttribute('aria-hidden', 'true'); const fill = el('span'); fill.style.width = percent(record) + '%'; meter.append(fill); copy.append(meter); }
@@ -85,29 +85,91 @@
       target.focus({ preventScroll: true });
     }
   }
+  let loadId = 0;
   async function load(refresh = false) {
+    const id = ++loadId;
     $('#refresh-books').disabled = true;
     $('#shelf-status').textContent = refresh ? '正在刷新书架…' : '正在整理书架，请稍等…';
     $('#book-grid').setAttribute('aria-busy', 'true');
     try {
       if (!library) throw new Error('书架组件未载入');
-      const result = await library.load({ refresh }); state.books = result.books; state.loaded = true;
+      const [result, local] = await Promise.all([library.load({ refresh }), Personal.allBooks().catch(() => null)]);
+      if (id !== loadId) return;
+      state.books = [...(local || []).map(({blob, ...meta}) => ({...meta, local:true, description:''})), ...result.books];
+      state.loaded = true;
+      renderLocal(local || []);
+      if (!local) result.warning = '本机存储不可用，暂时只能查看公开书架。';
       $('#shelf-warning').hidden = !result.warning; $('#shelf-warning').textContent = result.warning || '';
       const selected = $('#category-filter').value;
       const all = el('option', '', '全部分类'); all.value = 'all';
       $('#category-filter').replaceChildren(all, ...[...new Set(state.books.map(book => book.category))].sort((a,b) => a.localeCompare(b,'zh-CN')).map(name => { const option = el('option','',name); option.value = name; return option; }));
       $('#category-filter').value = [...$('#category-filter').options].some(o => o.value === selected) ? selected : 'all';
       render(); resume(); $('#shelf-status').textContent = '';
-    } catch { $('#shelf-status').textContent = '暂时无法打开书架，请点击刷新再试。'; }
-    finally { $('#refresh-books').disabled = false; $('#book-grid').setAttribute('aria-busy', 'false'); }
+    } catch { if (id === loadId) $('#shelf-status').textContent = '暂时无法打开书架，请点击刷新再试。'; }
+    finally {
+      if (id === loadId) {
+        $('#refresh-books').disabled = false;
+        $('#book-grid').setAttribute('aria-busy', 'false');
+      }
+    }
   }
+  function renderLocal(books) {
+    const list = $('#local-list');
+    list.replaceChildren();
+    for (const book of books) {
+      const line = el('div'), button = el('button', '', '移除');
+      button.type = 'button';
+      button.onclick = async () => {
+        if (!confirm('从当前浏览器移除《' + book.title + '》？阅读进度和笔记会保留，重新导入同一文件即可找回。')) return;
+        try { await Personal.removeBook(book.path); await load(); }
+        catch { alert('未能移除，请重试。'); }
+      };
+      line.append(el('span','', book.name + ' · ' + sizeText(book.size)), button);
+      list.append(line);
+    }
+  }
+  const picker = $('#local-files');
+  $('#import-books').onclick = $('#more-local').onclick = () => picker.click();
+  picker.onchange = async () => {
+    const files = Array.from(picker.files);
+    picker.value = '';
+    if (!files.length) return;
+    const status = $('#import-status');
+    $('#import-books').disabled = $('#more-local').disabled = true;
+    const added = [], errors = [];
+    let skipped = 0;
+    for (const file of files) {
+      status.textContent = '正在导入 ' + file.name;
+      try {
+        const book = await Personal.prepare(file, file.name);
+        if (await Personal.book(book.path)) { skipped++; continue; }
+        await Personal.insert([book]);
+        added.push(book.path);
+      } catch (error) {
+        errors.push(file.name + ' · ' + (error.name === 'Error' ? error.message : '无法保存，请检查浏览器存储空间'));
+      }
+    }
+    $('#import-books').disabled = $('#more-local').disabled = false;
+    status.textContent = '已导入 ' + added.length + ' 本' + (skipped ? '，已跳过重复的 ' + skipped + ' 本' : '');
+    if (added.length) {
+      state.status = 'all'; $('#book-search').value = ''; $('#format-filter').value = 'all';
+      await load();
+      $('#category-filter').value = '本机导入';
+      render();
+      const card = [...document.querySelectorAll('.book-card')].find(a => a.getAttribute('href') === readerURL(added[0]));
+      card?.scrollIntoView({block:'center'});
+      card?.focus({preventScroll:true});
+      $('#shelf-status').textContent = status.textContent + '，选择「全部分类」可查看完整书架。';
+    }
+    if (errors.length) alert(errors.join('\n'));
+  };
   $('#book-search').addEventListener('input', render);
   $('#format-filter').addEventListener('change', render);
   $('#category-filter').addEventListener('change', render);
   $('#book-sort').addEventListener('change', render);
   document.querySelectorAll('[data-reading-status]').forEach(button => button.addEventListener('click', () => { state.status = button.dataset.readingStatus; render(); }));
   $('#refresh-books').addEventListener('click', () => load(true));
-  window.addEventListener('pageshow', updateReadingState);
+  window.addEventListener('pageshow', event => event.persisted ? load() : updateReadingState());
   window.addEventListener('focus', updateReadingState);
   window.addEventListener('reading-progress-updated', updateReadingState);
   window.addEventListener('storage', event => { if (event.key === null || event.key?.startsWith('fm-reading:')) updateReadingState(); });

@@ -143,9 +143,7 @@ const BoardPictures = (() => {
   // raster and give it a fresh local ID before atomically storing the batch.
   async function restore(boards, images, uid) {
     const entries = new Map(), mapped = new Map();
-    for (const board of boards) for (const item of board.items) {
-      const p = item.picture;
-      if (!p) continue;
+    for (const board of boards) for (const item of board.items) for (const p of BoardData.photos(item)) {
       if (!mapped.has(p.id)) {
         const data = images?.[p.id];
         if (typeof data !== 'string' || !/^data:image\/(png|webp);base64,/.test(data)) throw Error();

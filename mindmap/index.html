@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#fcfdff">
   <title>轻图 · 自由画布</title>
   <link rel="icon" href="./mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./board.css?v=20261226-pictures">
+  <link rel="stylesheet" href="./board.css?v=20261226-edit">
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -112,12 +112,16 @@
   <div id="format" class="panel tips-up" role="group" aria-label="所选对象" hidden>
     <div class="format-main">
       <button id="edit" data-tip="编辑文字" aria-label="编辑文字"><svg class="icon"><use href="#i-text"/></svg></button>
+      <button id="typeset" aria-label="文字与图片排版" data-tip="文字与图片排版">Aa</button>
+      <span id="selection-count" hidden></span>
       <div id="palette"></div>
       <span class="divider"></span>
+      <button id="lock-selection" aria-label="锁定" data-tip="锁定"><svg viewBox="0 0 24 24" class="icon"><rect x="4" y="10.5" width="16" height="11" rx="3"/><path d="M7 11V7a5 5 0 0110 0"/><circle cx="12" cy="16" r="1"/></svg></button>
       <button id="duplicate" data-tip="创建副本" aria-label="创建副本"><svg class="icon"><use href="#i-duplicate"/></svg></button>
       <button id="remove" class="danger" data-tip="删除" aria-label="删除"><svg class="icon"><use href="#i-trash"/></svg></button>
     </div>
     <div id="picture-options" class="options" hidden>
+      <button id="next-picture" aria-label="切换图片" hidden></button>
       <button id="view-picture">查看大图</button>
       <button id="replace-picture">替换图片</button>
       <button id="clear-picture" class="danger">移除图片</button>
@@ -154,11 +158,17 @@
   </div>
 
   <section id="boards" class="popover" aria-label="画布菜单" hidden>
+    <div class="view-tools">
+      <button id="marquee">框选对象</button><button id="find-node">搜索节点</button>
+      <button id="snap-enabled" aria-pressed="true">对齐吸附 · 开</button><button id="focus-mode">全屏专注</button>
+    </div>
+    <hr>
     <button id="rename"><svg class="icon"><use href="#i-pencil"/></svg>重命名</button>
     <button id="export"><svg class="icon"><use href="#i-picture"/></svg>保存为图片</button>
     <button id="backup-json">导出可编辑备份</button>
     <button id="import-json">导入备份（保留原画布）</button>
     <input id="backup-file" type="file" accept="application/json,.json" hidden>
+    <a class="site-board-link" href="../data.html">全站数据备份与恢复</a>
     <a class="site-board-link" href="../">返回 Fantastic Matrix</a>
     <hr>
     <h2>我的画布</h2>
@@ -168,6 +178,8 @@
   </section>
   <section id="shortcuts" class="popover" aria-label="操作与快捷键" hidden>
     <h2>操作与快捷键</h2>
+    <p>从左上角菜单选择框选，或按住 Shift 拖动空白处。按住 Shift 点选可增减对象。按 Ctrl / ⌘ + D 复制，按 Delete 删除。按住 Alt 拖动可暂时关闭吸附。</p>
+    <p>按 Ctrl / ⌘ + F 搜索，Esc 退出专注。选中图形，点 Aa 设置字体、图文位置和图片顺序。一个框内可以连续粘贴多张图片。</p>
     <dl>
       <div><dt>添加文本框</dt><dd>双击空白处</dd></div>
       <div><dt>修改文字</dt><dd>双击文本框</dd></div>
@@ -182,7 +194,7 @@
       <div><dt>删除所选内容</dt><dd><kbd>Delete</kbd></dd></div>
       <div><dt>退出当前工具</dt><dd><kbd>Esc</kbd></dd></div>
     </dl>
-    <p>选中图形、文本框或主题后粘贴图片，文字会保留在图下。再次粘贴可替换图片。也可以拖入图片或点工具栏的图片按钮。点空白处再粘贴，可放置独立图片。</p>
+    <p>点选框内某张图片可查看、替换或移除它。也可以拖入图片或点工具栏的图片按钮。点空白处再粘贴，可放置独立图片。</p>
     <p>拖动绘制形状，按住 Shift 画正方形或正圆。画笔画完后按住半秒，可修整直线、矩形和圆形。</p>
     <p>连接线和箭头可吸附到文本框、图形或表格，拖动端点即可改接。</p>
     <p>在思维导图菜单中选空白导图或已有模板。按 M 可直接进入空白导图工具。选中主题可添加和折叠分支，拖动时子主题一起移动。</p>
@@ -205,7 +217,37 @@
     </form>
   </dialog>
   <script src="./geometry.js?v=20261216-styles"></script>
-  <script src="./pictures.js?v=20261226-pictures"></script>
-  <script src="./board.js?v=20261226-pictures"></script>
+  <button id="exit-focus" class="panel" hidden>退出专注</button>
+  <div id="find-panel" class="panel" role="search" hidden>
+    <input id="find-text" type="search" placeholder="搜索当前画布" aria-label="搜索当前画布" autocomplete="off">
+    <output id="find-count" aria-live="polite"></output>
+    <button id="previous-hit" aria-label="上一个">↑</button><button id="next-hit" aria-label="下一个">↓</button><button id="close-find" aria-label="关闭搜索">×</button>
+  </div>
+  <dialog id="composition" aria-labelledby="layout-title">
+    <form id="apply-layout">
+      <h2 id="layout-title">文字与图片排版</h2>
+      <div id="sample-area"><div id="sample-content"></div></div>
+      <div class="settings-row">
+        <label>字号<input id="font-size" type="number" min="10" max="96" required></label>
+        <label>字重<select id="font-weight"><option value="300">细体</option><option value="400">常规</option><option value="500">中等</option><option value="600">半粗</option><option value="700">粗体</option><option value="900">特粗</option></select></label>
+        <label>字色<input type="color" id="font-color"></label>
+        <button id="reset-font" type="button">默认</button>
+      </div>
+      <div id="photo-layout">
+        <div class="settings-row">
+          <label>图文位置<select id="arrange"><option value="above">图在上</option><option value="below">图在下</option><option value="left">图在左</option><option value="right">图在右</option><option value="free">自由拖动</option></select></label>
+          <label>图片<select id="photo-choice"></select></label>
+          <button id="previous-slot" type="button">前移</button><button id="next-slot" type="button">后移</button>
+        </div>
+        <div class="settings-row"><label for="scale-photo">图片大小</label><input type="range" id="scale-photo" min="10" max="200" step="5"><output id="scale-value"></output></div>
+        <p id="drag-instructions" hidden>在预览中拖动图片和文字。缩小图片可留出更多摆放空间。</p>
+      </div>
+      <div class="dialog-actions"><button id="cancel-layout" type="button">取消</button><button type="submit" class="primary">应用</button></div>
+    </form>
+  </dialog>
+  <script src="./board-data.js?v=20261226-edit"></script>
+  <script src="./pictures.js?v=20261226-edit"></script>
+  <script src="./composition.js?v=20261226-edit"></script>
+  <script src="./board.js?v=20261226-edit"></script>
 </body>
 </html>

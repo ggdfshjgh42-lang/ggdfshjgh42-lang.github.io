@@ -1,0 +1,9 @@
+#import-books, #more-local { font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; padding: 10px 15px; border: 1px solid #252521; border-radius: 40px; color:#24241e; background:#fffdf8; white-space:nowrap; }
+#import-books { margin: 10px 0 0 13px; }
+#import-books:hover, #more-local:hover { background: #dcf372; }
+#import-status:not(:empty) { display: block; margin-top: 8px; font-size: 13px; line-height: 1.6; overflow-wrap:anywhere; }
+#local-list > div { display:flex; justify-content:space-between; gap:10px; padding:12px 0; align-items:center; border-bottom:1px solid #0002; font-size:14px; overflow-wrap:anywhere; }
+#local-list button { flex:none; color:#a13b26; padding:9px 12px; border:none; background:none; cursor:pointer; }
+#import-books:disabled { opacity:.6; }
+#local-list + details { margin-top:12px; }
+#local-list + details summary { font-size:14px; padding: 12px 0; cursor:pointer; }

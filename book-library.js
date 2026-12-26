@@ -97,6 +97,11 @@
   async function resolveBook(path) {
     const book = normalize({ path });
     if (!book) throw new Error('请选择 EPUB、PDF 或 TXT 书籍。');
+    if (Personal.isLocal(path)) {
+      const local = await Personal.book(path);
+      if (!local) throw Error('当前浏览器里没有这本书，请重新导入原文件或恢复备份。');
+      return local;
+    }
     const extras = await catalog();
     return extras.find(item => item.path === path) || book;
   }
