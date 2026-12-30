@@ -9,7 +9,25 @@
   const escape = text => String(text).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const state = { book: null, chapters: [], chapter: 0, ratio: 0, zip: null, pdf: null, pdfReader: null, page: 1, zoom: 1, textBytes: null, blobs: [], saving: false, ready: false, renderToken: 0, storageWarned: false };
   const savedSettings = library ? library.loadSettings() : {};
-  const settings = { theme: ['paper','light','dark'].includes(savedSettings.theme) ? savedSettings.theme : 'paper', fontSize: clamp(savedSettings.fontSize || 18, 14, 30) };
+  const preset = Object.freeze({theme:'light', face:'sans', fontSize:18, lineHeight:1.8,
+    paragraphGap:1.2, margin:6.1, indent:true, pageInfo:true});
+  const spacing = [
+    ['lineHeight','line-height',' 倍'],
+    ['paragraphGap','paragraph-gap',' 字'],
+    ['margin','page-margin','%']
+  ];
+  // The previous reader automatically saved "paper" on every visit. Start those
+  // profiles on the new day palette once, keeping night mode and custom sizes.
+  const settings = {...preset};
+  if (savedSettings.theme === 'dark' || (savedSettings.face && savedSettings.theme === 'paper')) settings.theme = savedSettings.theme;
+  if (savedSettings.face === 'serif') settings.face = 'serif';
+  if (Number.isFinite(savedSettings.fontSize)) settings.fontSize = clamp(savedSettings.fontSize,14,30);
+  for (const [key,id] of spacing) {
+    const input = $(id);
+    if (Number.isFinite(savedSettings[key])) settings[key] = clamp(savedSettings[key],+input.min,+input.max);
+  }
+  for (const key of ['indent','pageInfo']) if (typeof savedSettings[key] === 'boolean') settings[key] = savedSettings[key];
+  const layoutPanel = $('layout-panel');
   let saveTimer, toastTimer, resizeTimer, controlsTimer;
   let restoringScrollUntil = 0;
   let keyboardControls = false;
@@ -107,19 +125,134 @@
     $('sidebar-backdrop').hidden = false;
     $('directory-toggle').setAttribute('aria-expanded', 'true');
   }
-  function themeCSS() {
-    const colors = settings.theme === 'dark' ? ['#202b23','#dce5d8','#a0af9f','#b3ce94','#3b493d'] : settings.theme === 'light' ? ['#fff','#292d29','#727872','#356344','#e0e4e0'] : ['#fffdf8','#493e35','#786b60','#94634f','#e3d9cb'];
-    return `:root{color-scheme:${settings.theme === 'dark' ? 'dark' : 'light'};background:${colors[0]};color:${colors[1]};font-size:${settings.fontSize}px}*{box-sizing:border-box}html{overflow-wrap:anywhere;scroll-behavior:auto;scrollbar-color:${colors[4]} ${colors[0]};scrollbar-width:none}html::-webkit-scrollbar{display:none}body{max-width:800px;margin:0 auto;padding:48px 54px 70px;font-family:"Noto Serif SC","Songti SC",SimSun,serif;line-height:2;letter-spacing:.02em}p{margin:0 0 1em}h1,h2,h3,h4,h5,h6{font-family:"PingFang SC","Microsoft YaHei",sans-serif;font-weight:600;line-height:1.6;margin:1.6em 0 1em}h1:first-child,h2:first-child{margin-top:0}h1{font-size:1.65em}h2{font-size:1.35em}h3{font-size:1.15em}a{color:${colors[3]};text-underline-offset:3px}img{max-width:100%;height:auto;display:block;margin:1.5em auto}figure{margin:1.5em 0}figcaption{font-size:.8em;color:${colors[2]};text-align:center}blockquote{border-left:3px solid ${colors[4]};padding-left:1em;margin:1.5em 0;color:${colors[2]}}pre{overflow-x:auto;white-space:pre-wrap;font-size:.8em;border:1px solid ${colors[4]};padding:1em;border-radius:8px}table{display:block;overflow-x:auto;border-collapse:collapse;font-size:.85em;margin:1.5em 0}td,th{border:1px solid ${colors[4]};padding:.45em .7em}hr{border:0;border-top:1px solid ${colors[4]};margin:2em 0}ul,ol{padding-left:1.5em}li{margin:.35em 0}ruby{ruby-align:center}rt{font-size:.55em}.txt-paragraph{text-indent:2em;white-space:pre-wrap}.reader-chapter-title{font-family:"PingFang SC","Microsoft YaHei",sans-serif;font-size:1.4em;line-height:1.6;margin:0 0 2em}.reader-end{margin-top:3em;text-align:center;font-size:.75em;color:${colors[2]}}@media(max-width:600px){body{padding:30px 23px 55px;line-height:1.95}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}`;
+  function initTextReader() {
+    document.body.classList.add('reader-text');
+    $('layout-toggle').hidden = false;
+    $('type-row').append($('font-tools'));
+    $('color-row').prepend(document.querySelector('.theme-tools'));
+    layoutPanel.append($('encoding-tool'));
+    $('reader-footer').append(document.querySelector('.reader-tools'));
+    const clock = $('page-clock');
+    const updateClock = () => { clock.textContent = new Date().toTimeString().slice(0,5); };
+    updateClock();
+    setInterval(updateClock, 15000);
   }
+
+  function themeCSS() {
+    const colors = settings.theme === 'dark' ? ['#202b23','#dce5d8','#a0af9f','#b3ce94','#3b493d'] : settings.theme === 'light' ? ['#fafafa','#222','#808080','#356344','#e0e4e0'] : ['#fffdf8','#493e35','#786b60','#94634f','#e3d9cb'];
+    const sans = '"Source Han Sans SC","Source Han Sans CN","思源黑体","Noto Sans CJK SC","Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif';
+    const serif = '"Noto Serif CJK SC","Noto Serif SC","Songti SC",SimSun,serif';
+    // The reference uses a 33 px em on a 709 px-wide screen. Cap the
+    // proportional size and column on tablets, while keeping A−/A＋ adjustable.
+    const gutter = settings.margin;
+    const size = settings.fontSize;
+    // At smaller phone widths each step still changes the glyph size.
+    const base = size < 18 ? `calc(14px + (clamp(15px,4.655vw,20px) - 14px) * ${(size-14)/4})` :
+      `calc(clamp(15px,4.655vw,20px) + ${size-18}px)`;
+    return `:root {
+        color-scheme:${settings.theme === 'dark' ? 'dark' : 'light'};
+        background:${colors[0]}; color:${colors[1]};
+        font-size:${base};
+        -webkit-text-size-adjust:100%; text-size-adjust:100%;
+      }
+      * { box-sizing:border-box }
+      html { overflow-wrap:anywhere; scrollbar-width:none }
+      html::-webkit-scrollbar { display:none }
+      body {
+        font-family:${settings.face === 'sans' ? sans : serif};
+        font-weight:400; line-height:${settings.lineHeight}; letter-spacing:normal;
+        max-width:800px; margin:0 auto;
+        padding:${settings.pageInfo ? '0' : 'max(1em,env(safe-area-inset-top))'} max(min(${gutter}vw,${gutter*8}px),env(safe-area-inset-left),env(safe-area-inset-right)) max(2em,env(safe-area-inset-bottom));
+      }
+      p { margin:0 0 1em }
+      .prose { margin:0 0 ${settings.paragraphGap}em; text-align:justify; text-align-last:start; line-break:strict; text-indent:${settings.indent ? 2 : 0}em }
+      .txt-paragraph { white-space:pre-wrap }
+      h1,h2,h3,h4,h5,h6 { font-family:${sans}; font-weight:600; line-height:1.55; margin:1.6em 0 1em }
+      h1:first-child,h2:first-child,h3:first-child { margin-top:0 }
+      h1 { font-size:1.4em } h2 { font-size:1.25em } h3 { font-size:1.1em }
+      a { color:${colors[3]}; text-underline-offset:3px }
+      img { max-width:100%; height:auto; display:block; margin:1.5em auto }
+      figure { margin:1.5em 0 } figcaption { font-size:.8em; color:${colors[2]}; text-align:center }
+      blockquote { border-left:3px solid ${colors[4]}; padding-left:1em; margin:1.5em 0; color:${colors[2]} }
+      pre { overflow-x:auto; white-space:pre-wrap; font-size:.8em; border:1px solid ${colors[4]}; padding:1em; border-radius:8px }
+      table { display:block; overflow-x:auto; border-collapse:collapse; font-size:.85em; margin:1.5em 0 }
+      td,th { border:1px solid ${colors[4]}; padding:.45em .7em }
+      hr { border:0; border-top:1px solid ${colors[4]}; margin:2em 0 }
+      ul,ol { padding-left:1.5em } li { margin:.35em 0 }
+      ruby { ruby-align:center } rt { font-size:.55em }
+      .reader-end { margin-top:3em; text-align:center; text-align-last:center; font-size:.75em; color:${colors[2]} }`;
+  }
+
+  // Keep all characters (including full-width spaces) in textContent so saved
+  // highlights still use the original offsets. Only the visual indent changes.
+  function prepareParagraphs(doc) {
+    for (const el of doc.body.querySelectorAll('p:not(.reader-end), div')) {
+      if (el.matches('div') && (el.querySelector('p,div,section,article,main,figure,table,ul,ol,h1,h2,h3,h4,h5,h6,blockquote,pre,hr') || !el.textContent.trim())) continue;
+      if (el.closest('li,td,th,figcaption,blockquote,pre,aside,header,footer,dd') || el.querySelector('img,br,code')) continue;
+      el.classList.add('prose');
+      if (!/^\s/.test(el.textContent)) continue;
+      const walk = doc.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+      const leading = [];
+      for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+        const count = node.data.length - node.data.trimStart().length;
+        if (count) leading.push([node,count]);
+        if (count < node.length) break;
+      }
+      for (const [node,count] of leading) {
+        if (count < node.length) node.splitText(count);
+        const space = doc.createElement('span');
+        space.hidden = true;
+        node.before(space);
+        space.append(node);
+      }
+    }
+  }
+
+  // Keep a visible line in place when changing type, even if paragraphs
+  // above it wrap differently. At either end keep the scroll boundary.
+  function readingAnchor(doc, ratio) {
+    if (ratio <= 0 || ratio >= 1) return null;
+    const x = frame.clientWidth / 2, y = Math.min(65,frame.clientHeight / 4);
+    const caret = doc.caretPositionFromPoint?.(x,y);
+    const range = doc.createRange();
+    if (caret) range.setStart(caret.offsetNode,caret.offset);
+    else {
+      const hit = doc.caretRangeFromPoint?.(x,y);
+      if (!hit) return null;
+      range.setStart(hit.startContainer,hit.startOffset);
+    }
+    range.collapse(true);
+    const box = range.getBoundingClientRect();
+    return box.height ? {range,top:box.top + frame.offsetTop} : null;
+  }
+
   function applySettings() {
+    const doc = frame.contentDocument;
+    const style = doc?.getElementById('reader-theme');
+    const ratio = style ? frameRatio() : 0;
+    const anchor = style && readingAnchor(doc,ratio);
     document.body.dataset.theme = settings.theme;
+    document.body.classList.toggle('with-info', settings.pageInfo);
+    document.body.style.setProperty('--reader-gutter',`min(${settings.margin}vw,${settings.margin*8}px)`);
+    document.querySelector('meta[name="theme-color"]').content = {light:'#fafafa',dark:'#202b23',paper:'#fffdf8'}[settings.theme];
     $('font-size').textContent = settings.fontSize;
-    document.querySelectorAll('[data-theme]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.theme === settings.theme)));
-    const style = frame.contentDocument && frame.contentDocument.getElementById('reader-theme');
+    $('font-smaller').disabled = settings.fontSize <= 14;
+    $('font-larger').disabled = settings.fontSize >= 30;
+    $('indent').checked = settings.indent;
+    $('page-info').checked = settings.pageInfo;
+    for (const [key,id,unit] of spacing) {
+      const input = $(id);
+      input.value = settings[key];
+      input.nextElementSibling.value = settings[key].toFixed(1) + unit;
+    }
+    document.querySelectorAll('button[data-theme]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.theme === settings.theme)));
+    document.querySelectorAll('button[data-face]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.face === settings.face)));
     if (style) {
-      const ratio = frameRatio();
+      restoringScrollUntil = performance.now() + 150;
       style.textContent = themeCSS();
-      requestAnimationFrame(() => restoreRatio(ratio));
+      if (anchor) doc.scrollingElement.scrollTop += anchor.range.getBoundingClientRect().top + frame.offsetTop - anchor.top;
+      else restoreRatio(ratio);
+      scheduleSave();
     }
     if (library) library.saveSettings(settings);
   }
@@ -146,6 +279,8 @@
     const percentage = Math.round(clamp(progress, 0, 1) * 100);
     $('reading-progress').setAttribute('aria-valuenow', percentage);
     $('reading-progress-fill').style.width = percentage + '%';
+    const footerText = percentage + '%';
+    if ($('page-progress').textContent !== footerText) $('page-progress').textContent = footerText;
     $('progress-status').textContent = percentage + '% · 进度保存在当前设备';
     return progress;
   }
@@ -384,6 +519,21 @@
       frame.onload = () => {
         if (token !== state.renderToken) { resolve(); return; }
         const doc = frame.contentDocument;
+        prepareParagraphs(doc);
+        const heading = doc.querySelector('h1,h2,h3');
+        const label = /^第 \d+ 节$/.test(chapter.title) ? heading?.textContent.trim() || state.book.title :
+          chapter.title === '正文' ? state.book.title : chapter.title;
+        if (chapter.kind === 'txt' && /^正文( · \d+)?$/.test(chapter.title)) heading.hidden = true;
+        const caption = $('page-heading');
+        caption.textContent = label;
+        if (heading && !heading.hidden && label === heading.textContent.trim()) {
+          const updateCaption = () => {
+            const title = heading.getBoundingClientRect().bottom > 0 ? state.book.title : label;
+            if (caption.textContent !== title) caption.textContent = title;
+          };
+          updateCaption();
+          doc.addEventListener('scroll',updateCaption,{passive:true});
+        }
         bindReadingSurface(doc, () => doc.getSelection());
         notes.bindChapter(doc);
         enterReadingMode();
@@ -533,6 +683,7 @@
         $('text-encoding').value = ['auto','utf-8','gb18030','utf-16le'].includes(saved.encoding) ? saved.encoding : 'auto';
         loadTXT(bytes, $('text-encoding').value);
       } else throw new Error('请选择 EPUB、PDF 或 TXT 格式的书籍。');
+      initTextReader();
       fillDirectory(); await showChapter(saved.chapter || 0, saved.scrollRatio || 0);
     }
   }
@@ -541,7 +692,25 @@
   $('sidebar-backdrop').addEventListener('click', closeDirectory);
   $('font-smaller').addEventListener('click', () => { settings.fontSize = clamp(settings.fontSize - 1,14,30); applySettings(); });
   $('font-larger').addEventListener('click', () => { settings.fontSize = clamp(settings.fontSize + 1,14,30); applySettings(); });
-  document.querySelectorAll('[data-theme]').forEach(button => button.addEventListener('click', () => { settings.theme = button.dataset.theme; applySettings(); }));
+  $('layout-toggle').addEventListener('click', () => {
+    setReaderControls(false);
+    layoutPanel.showModal();
+  });
+  $('layout-done').addEventListener('click', () => layoutPanel.close());
+  layoutPanel.addEventListener('click', event => {
+    if (event.target !== layoutPanel) return;
+    const rect = layoutPanel.getBoundingClientRect();
+    if (event.clientY < rect.top || event.clientX < rect.left || event.clientX > rect.right) layoutPanel.close();
+  });
+  $('restore-layout').addEventListener('click', () => { Object.assign(settings,preset); applySettings(); });
+  for (const [key,id] of spacing) $(id).addEventListener('input', event => {
+    settings[key] = event.target.valueAsNumber;
+    applySettings();
+  });
+  $('indent').addEventListener('change', event => { settings.indent = event.target.checked; applySettings(); });
+  $('page-info').addEventListener('change', event => { settings.pageInfo = event.target.checked; applySettings(); });
+  document.querySelectorAll('button[data-face]').forEach(button => button.addEventListener('click', () => { settings.face = button.dataset.face; applySettings(); }));
+  document.querySelectorAll('button[data-theme]').forEach(button => button.addEventListener('click', () => { settings.theme = button.dataset.theme; applySettings(); }));
   $('previous-chapter').addEventListener('click', () => { persist(); (state.pdf ? showPDFPage(state.page - 1) : showChapter(state.chapter - 1)).catch(errorMessage); });
   $('next-chapter').addEventListener('click', () => { persist(); (state.pdf ? showPDFPage(state.page + 1) : showChapter(state.chapter + 1)).catch(errorMessage); });
   $('text-encoding').addEventListener('change', () => {

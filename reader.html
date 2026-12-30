@@ -3,21 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#fff9ef">
+  <meta name="theme-color" content="#fafafa">
   <meta name="description" content="Fantastic Matrix 在线阅读：在书页之间，留一点自己的时间。">
   <title>在线阅读 | Fantastic Matrix</title>
-  <link rel="stylesheet" href="reader.css?v=20261112-pdf-2">
+  <link rel="stylesheet" href="reader.css?v=20261230">
   <script src="personal.js?v=20261226" defer></script>
   <script src="book-library.js?v=20261226" defer></script>
   <script src="pdf-reader.js?v=20261226" defer></script>
 
-  <script src="reader-screen.js?v=20261226" defer></script>
+  <script src="reader-screen.js?v=20261230" defer></script>
   <link rel="stylesheet" href="theme.css?v=20261116-warm1">
   <link rel="stylesheet" href="visual.css?v=20261118-curious1">
   <link rel="stylesheet" href="interiors.css?v=20261118-curious1">
   <link rel="stylesheet" href="annotations.css?v=20261226">
   <script src="annotations.js?v=20261226" defer></script>
-  <script src="reader.js?v=20261226" defer></script>
+  <script src="reader.js?v=20261230" defer></script>
 </head>
 <body data-section="reader" data-style="curious">
   <a class="skip-link" href="#reader-stage">跳到正文</a>
@@ -31,12 +31,13 @@
     <button type="button" id="reader-controls-hide" title="收起菜单，轻点正文可再次显示">收起</button>
   </header>
   <div class="reader-tools" aria-label="阅读设置">
-    <button type="button" id="directory-toggle" aria-expanded="false" aria-controls="reader-sidebar">☰ <span>目录</span></button>
-    <button type="button" id="notes-toggle" disabled>笔记</button>
-    <button type="button" id="pick-text" disabled>选文</button>
-    <button type="button" id="add-bookmark" disabled>＋ 书签</button>
+    <button type="button" id="directory-toggle" aria-expanded="false" aria-controls="reader-sidebar"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h11"/></svg><span class="pdf-menu-icon" aria-hidden="true">☰ </span><span>目录</span></button>
+    <button type="button" id="layout-toggle" aria-haspopup="dialog" aria-controls="layout-panel" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 5h4m5 0h11M2 12h11m5 0h4M2 19h4m5 0h11"/><circle cx="8.5" cy="5" r="2.5"/><circle cx="15.5" cy="12" r="2.5"/><circle cx="8.5" cy="19" r="2.5"/></svg>排版</button>
+    <button type="button" id="notes-toggle" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h13a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5zM9 3v18M3 7h3m-3 5h3m-3 5h3M12 8h5m-5 4h3"/></svg>笔记</button>
+    <button type="button" id="pick-text" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5m4-6h8m-4 0v7"/></svg>选文</button>
+    <button type="button" id="add-bookmark" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-4zM9 10h6m-3-3v6"/></svg><span class="pdf-menu-icon" aria-hidden="true">＋ </span>书签</button>
     <div class="tool-group" id="font-tools"><button type="button" id="font-smaller" aria-label="缩小字号">A−</button><output id="font-size">18</output><button type="button" id="font-larger" aria-label="放大字号">A＋</button></div>
-    <div class="tool-group theme-tools" role="group" aria-label="阅读配色"><button type="button" data-theme="paper" aria-label="纸张配色" title="纸张" aria-pressed="true">纸</button><button type="button" data-theme="light" aria-label="明亮配色" title="明亮" aria-pressed="false">日</button><button type="button" data-theme="dark" aria-label="深色配色" title="深色" aria-pressed="false">夜</button></div>
+    <div class="tool-group theme-tools" role="group" aria-label="阅读配色"><button type="button" data-theme="light" aria-label="明亮配色" title="明亮" aria-pressed="true">日</button><button type="button" data-theme="paper" aria-label="纸张配色" title="纸张" aria-pressed="false">纸</button><button type="button" data-theme="dark" aria-label="深色配色" title="深色" aria-pressed="false">夜</button></div>
     <label class="encoding-tool" id="encoding-tool" hidden>编码 <select id="text-encoding" aria-label="文字编码"><option value="auto">自动</option><option value="utf-8">UTF-8</option><option value="gb18030">GB18030 / GBK</option><option value="utf-16le">UTF-16</option></select></label>
     <div class="tool-group pdf-tools" id="pdf-tools" hidden><button type="button" id="zoom-out" aria-label="缩小 PDF">−</button><output id="pdf-zoom" aria-label="PDF 缩放比例">100%</output><button type="button" id="zoom-in" aria-label="放大 PDF">＋</button><button type="button" id="pdf-fit-width" title="按屏幕宽度显示">适宽</button><button type="button" id="pdf-zoom-lock" aria-pressed="false" title="固定缩放比例，仍可上下滑动">锁定缩放</button></div>
   </div>
@@ -46,7 +47,9 @@
     <button class="sidebar-backdrop" id="sidebar-backdrop" aria-label="关闭目录" hidden></button>
     <main class="reader-stage" id="reader-stage" tabindex="-1">
       <section class="reader-message" id="reader-message" role="status" aria-live="polite"><span class="message-mark" aria-hidden="true">✳</span><h2 id="message-title">正在打开书籍</h2><p id="message-detail">请稍等，让文字慢慢铺开。</p><button class="retry-button" id="reader-retry" type="button" hidden>重新打开</button><a href="bookshelf.html" class="message-back">返回书架 →</a></section>
+      <div id="page-heading" class="page-info" aria-hidden="true"></div>
       <iframe id="reading-frame" title="书籍正文" sandbox="allow-same-origin" referrerpolicy="no-referrer" hidden></iframe>
+      <div id="page-folio" class="page-info" aria-hidden="true"><time id="page-clock"></time><span id="page-progress"></span></div>
       <div class="pdf-view" id="pdf-view" aria-label="PDF 连续阅读，可上下滑动，双指缩放" tabindex="0" hidden><div class="pdf-pages" id="pdf-pages"></div><div class="sr-only" id="pdf-text"></div></div>
     </main>
   </div>
@@ -56,6 +59,19 @@
     <button type="button" id="next-chapter" aria-label="下一章或下一页" disabled><span>下一章</span> →</button>
   </footer>
   <div class="reader-toast" id="reader-toast" role="status" aria-live="polite"></div>
+  <dialog id="layout-panel" aria-labelledby="layout-title">
+    <header><strong id="layout-title">阅读排版</strong><button type="button" id="restore-layout">恢复掌阅排版</button><button type="button" id="layout-done" autofocus>完成</button></header>
+    <div class="layout-row" id="type-row">
+      <div role="group" aria-label="正文字体" id="typefaces">
+        <button type="button" data-face="sans" aria-pressed="true">黑体</button>
+        <button type="button" data-face="serif" aria-pressed="false">宋体</button>
+      </div>
+    </div>
+    <label class="spacing">行高<input type="range" id="line-height" min="1.4" max="2.4" step="0.1"><output for="line-height"></output></label>
+    <label class="spacing">段距<input type="range" id="paragraph-gap" min="0" max="2" step="0.1"><output for="paragraph-gap"></output></label>
+    <label class="spacing">边距<input type="range" id="page-margin" min="3" max="12" step="0.1"><output for="page-margin"></output></label>
+    <div class="layout-row" id="color-row"><label><input id="indent" type="checkbox">首行缩进</label><label><input id="page-info" type="checkbox">页眉页脚</label></div>
+  </dialog>
   <div id="pick-guide" hidden><span role="status"></span><button type="button" id="cancel-pick">取消</button></div>
   <div id="selection-tools" role="group" aria-label="选中文字" hidden>
     <button data-kind="line">划线</button><button data-kind="note">批注</button><button data-kind="quote">摘录</button>

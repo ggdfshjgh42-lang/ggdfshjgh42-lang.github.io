@@ -11,6 +11,7 @@ import argparse
 from contextlib import contextmanager
 from functools import partial
 import http.server
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,7 @@ import re
 import shutil
 import threading
 from urllib.parse import parse_qs, quote, urlsplit
+from zipfile import ZipFile
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -202,6 +204,7 @@ def check_site(browser, origin, books, artifacts):
     with context.expect_page() as new_page:
         page.locator(".book-card").first.click(modifiers=["Control"])
     opened = new_page.value
+    opened.bring_to_front()  # Let headless browsers finish loading the background tab.
     opened.wait_for_url(re.compile(r"reader\.html\?book="), wait_until="domcontentloaded")
     assert "reader.html?book=" in opened.url
     expect(page.locator(".reading-overlay")).to_have_count(0)
@@ -277,6 +280,70 @@ def check_pdf_compatibility(browser, origin, books):
     print("PASS PDF without newer Promise APIs in page/worker, rapid navigation, zoom and resume", flush=True)
     context.close()
 
+def check_reader_type(browser, origin):
+    # Exercise exactly the same CJK text with both plain and pre-indented paragraphs.
+    text = "晚风从桥的另一头吹来远处的船正在缓缓靠岸" * 4
+    sample = BytesIO()
+    with ZipFile(sample, "w") as book:
+        book.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="b.opf"/></rootfiles></container>')
+        book.writestr("b.opf", '<package><manifest><item id="s" href="s.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="s"/></spine></package>')
+        book.writestr("s.xhtml", "<h2>晚风</h2>" + (f"<p>{text}</p><p><span>　　{text}</span></p>" * 25))
+    contents = {"epub":sample.getvalue(), "txt":("第一章 晚风\n" + f"{text}\n　　{text}\n" * 25).encode()}
+    for fmt, data in contents.items():
+        page = browser.new_page(viewport={"width":360,"height":780}, is_mobile=True, has_touch=True)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        path = "books/typography." + fmt
+        page.route(origin + "/" + path, lambda route: route.fulfill(body=data))
+        page.goto(origin + "/reader.html?book=" + path)
+        expect(page.locator("#notes-toggle")).to_be_enabled()
+        chapter = page.frame_locator("#reading-frame")
+        paragraph = chapter.locator("p").first
+        metrics = paragraph.evaluate("""el => {
+          const doc = el.ownerDocument, win = doc.defaultView, style = win.getComputedStyle(el);
+          const f = parseFloat(style.fontSize), range = doc.createRange();
+          range.selectNodeContents(el.nextElementSibling);
+          const left = range.getClientRects()[0].x;
+          const width = win.innerWidth;
+          return [style.fontWeight,style.textAlign,style.color,win.getComputedStyle(doc.documentElement).backgroundColor,
+                  f/width,parseFloat(style.lineHeight)/f,parseFloat(style.marginBottom)/f,
+                  el.getBoundingClientRect().left/width,(left-el.getBoundingClientRect().left)/f,
+                  el.nextElementSibling.textContent.startsWith('　　')];
+        }""")
+        assert metrics[:4] == ["400","justify","rgb(34, 34, 34)","rgb(250, 250, 250)"], metrics
+        for value,target in zip(metrics[4:9], [.04655,1.8,1.2,.061,2]):
+            assert abs(value-target)<.002, metrics
+        assert metrics[-1]
+        chapter.locator("p").nth(16).evaluate("p => p.scrollIntoView()")
+        page.wait_for_function("() => parseInt(document.getElementById('page-progress').textContent)>0")
+        page.touchscreen.tap(180,380)
+        page.locator("#layout-toggle").tap()
+        page.locator("#font-larger").tap()
+        assert abs(chapter.locator("p").nth(16).evaluate("p=>p.getBoundingClientRect().top")) < 40
+        page.locator("#indent").uncheck()
+        page.locator("#page-info").uncheck()
+        page.locator("#line-height").press("ArrowRight")
+        page.locator("button[data-theme=dark]").tap()
+        page.locator("#layout-done").tap()
+        page.reload()
+        expect(page.locator("#notes-toggle")).to_be_enabled()
+        expect(page.locator("#page-heading")).to_be_hidden()
+        expect(page.locator("body")).to_have_attribute("data-theme","dark")
+        expect(paragraph).to_have_css("text-indent","0px")
+        assert page.evaluate("BookLibrary.loadSettings().lineHeight") == 1.9
+        page.touchscreen.tap(180,380)
+        page.locator("#layout-toggle").tap()
+        page.locator("#restore-layout").tap()
+        expect(page.locator("#font-size")).to_have_text("18")
+        expect(page.locator("#line-height")).to_have_value("1.8")
+        expect(page.locator("#page-heading")).to_be_visible()
+        page.locator("#layout-done").tap()
+        check_full_page(page)
+        assert not errors, errors
+        page.close()
+    print("PASS TXT / EPUB phone layout, original offsets, reflow, preferences and reset", flush=True)
+
+
 def check_local_library(browser, origin):
     context = browser.new_context(viewport={"width": 360, "height": 780}, is_mobile=True, has_touch=True)
     page = context.new_page()
@@ -349,6 +416,7 @@ def check_local_library(browser, origin):
     assert restored.evaluate("localStorage.getItem('unrelated')") is None
     notes = restored.evaluate("JSON.parse(localStorage.getItem('optics-roadmap-notes-2026-v1'))['0-0']")
     assert notes.startswith("当前笔记") and notes.count("备份笔记") == 1
+    assert restored.evaluate("BookLibrary.loadSettings().margin") == 6.1
     restored.goto(book_url)
     expect(restored.locator("#notes-toggle")).to_be_enabled(timeout=10000)
     restored.locator("#reader-controls-toggle").focus()
@@ -374,6 +442,7 @@ def main():
     with serve_site() as (origin, books), sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=args.browser, headless=True, args=["--no-sandbox"])
         try:
+            check_reader_type(browser, origin)
             check_site(browser, origin, books, args.artifacts_dir)
             check_pdf_compatibility(browser, origin, books)
             check_local_library(browser, origin)

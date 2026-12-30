@@ -44,7 +44,11 @@ function cleanRecord(key,value) {
   }
   if (key === settings) {
     ensure(['light','dark','paper'].includes(value.theme) && Number.isFinite(value.fontSize));
-    return {theme:value.theme,fontSize:value.fontSize};
+    const style = {theme:value.theme,fontSize:value.fontSize};
+    if (['sans','serif'].includes(value.face)) style.face = value.face;
+    for (const key of ['lineHeight','paragraphGap','margin']) if (Number.isFinite(value[key])) style[key] = value[key];
+    for (const key of ['indent','pageInfo']) if (typeof value[key] === 'boolean') style[key] = value[key];
+    return style;
   }
   ensure(value.path === key.slice(progress.length) && natural(value.updatedAt) && Number.isFinite(value.progress));
   const reading = {};
